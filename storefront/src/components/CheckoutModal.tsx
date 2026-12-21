@@ -1,0 +1,533 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Image from "next/image";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import {
+  Banknote,
+  Building2,
+  CheckCircle2,
+  CreditCard,
+  Lock,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { DEFAULT_CAMPAIGN_CONFIG, calculateCartPricing } from "@/lib/campaign-engine";
+import { MOCK_PRODUCTS } from "@/data/products";
+import { TURKEY_CITIES, TURKEY_CITY_NAMES } from "@/data/turkey-cities";
+import { formatTRY } from "@/lib/format";
+import { trackModaskopEvent } from "@/lib/analytics";
+import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
+
+const checkoutSchema = z.object({
+  fullName: z.string().min(3, "Ad ve soyad en az 3 karakter olmalıdır"),
+  phone: z
+    .string()
+    .regex(/^(0?5\d{9}|\+?905\d{9})$/, "Geçerli bir cep telefonu numarası girin (05XX XXX XX XX)"),
+  email: z.string().email("Geçerli bir e-posta adresi girin").or(z.literal("")),
+  city: z.string().min(1, "İl seçiniz"),
+  district: z.string().min(1, "İlçe seçiniz"),
+  neighborhood: z.string().min(2, "Mahalle giriniz"),
+  address: z.string().min(8, "Açık teslimat adresinizi yazınız"),
+  orderNote: z.string().optional(),
+  paymentMethod: z.enum(["cod_cash", "cod_card", "paytr_online", "bank_transfer"]),
+  acceptTerms: z.literal(true, {
+    errorMap: () => ({ message: "Mesafeli satış ve ön bilgilendirme onayı gereklidir" }),
+  }),
+});
+
+type CheckoutFormValues = z.infer<typeof checkoutSchema>;
+
+export function CheckoutModal() {
+  const open = useShopStore((s) => s.checkoutOpen);
+  const setOpen = useShopStore((s) => s.setCheckoutOpen);
+  const cart = useShopStore((s) => s.cart);
+  const clearCart = useShopStore((s) => s.clearCart);
+  const lastOrderNumber = useShopStore((s) => s.lastOrderNumber);
+  const setLastOrderNumber = useShopStore((s) => s.setLastOrderNumber);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(
+    () => `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
+
+  const cartItems = useMemo(() => hydrateCartItems(cart, MOCK_PRODUCTS), [cart]);
+  const pricing = useMemo(
+    () => calculateCartPricing(cartItems, DEFAULT_CAMPAIGN_CONFIG),
+    [cartItems]
+  );
+
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useForm<CheckoutFormValues>({
+    resolver: zodResolver(checkoutSchema),
+    defaultValues: {
+      fullName: "",
+      phone: "",
+      email: "",
+      city: "İstanbul",
+      district: "Kadıköy",
+      neighborhood: "",
+      address: "",
+      orderNote: "",
+      paymentMethod: "cod_cash",
+      acceptTerms: true,
+    },
+  });
+
+  const selectedCity = watch("city");
+  const selectedPayment = watch("paymentMethod");
+  const districts = TURKEY_CITIES[selectedCity] || ["Merkez"];
+
+  const isCod = selectedPayment === "cod_cash" || selectedPayment === "cod_card";
+  const codFee = isCod ? DEFAULT_CAMPAIGN_CONFIG.codFeeKurus : 0;
+  const grandTotalKurus = pricing.finalSubtotalKurus + pricing.shippingFeeKurus + codFee;
+
+  if (!open) return null;
+
+  const onSubmit = async (values: CheckoutFormValues) => {
+    if (submitting || pricing.totalQuantity === 0) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch("/api/store/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey,
+          paymentMethod: values.paymentMethod,
+          customer: {
+            fullName: values.fullName.trim(),
+            phone: values.phone.trim(),
+            email: values.email?.trim() || undefined,
+            city: values.city,
+            district: values.district,
+            neighborhood: values.neighborhood.trim(),
+            address: values.address.trim(),
+            note: values.orderNote?.trim() || undefined,
+          },
+          items: cart.map((c) => ({
+            productId: c.productId,
+            variantId: c.variantId,
+            quantity: c.quantity,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSubmitError(data?.error || "Sipariş oluşturulamadı. Lütfen tekrar deneyin.");
+        setSubmitting(false);
+        return;
+      }
+
+      const createdOrder = data.order;
+      trackModaskopEvent({
+        eventName: pricing.campaignActive ? "CampaignPurchase" : "Purchase",
+        eventId: `purchase_${createdOrder?.id || idempotencyKey}`,
+        contentIds: cart.map((c) => c.productId),
+        contentType: "product",
+        valueKurus: createdOrder?.pricing?.grandTotalKurus ?? grandTotalKurus,
+        discountAmountKurus: createdOrder?.pricing?.campaignDiscountKurus ?? pricing.totalSavingsKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+      });
+
+      setLastOrderNumber(createdOrder?.orderNumber || "MSK-OK");
+      setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+      clearCart();
+    } catch {
+      setSubmitError("Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleClose = () => {
+    setLastOrderNumber(null);
+    setOpen(false);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[1px] flex items-end md:items-center justify-center p-0 md:p-4"
+      onClick={handleClose}
+    >
+      <div
+        className="bg-white w-full md:max-w-3xl max-h-[94dvh] rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Başlık */}
+        <div className="px-4 sm:px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F6F6F6]">
+          <div>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#15803D]">
+              <Lock className="w-3.5 h-3.5" />
+              ÜYELİKSİZ HIZLI SİPARİŞ • 256-BIT SSL
+            </div>
+            <h2 className="text-base sm:text-lg font-extrabold text-[#111111]">
+              Teslimat ve Ödeme Bilgileri
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Kapat"
+            className="w-9 h-9 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center text-[#111111]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Sipariş Onay Ekranı */}
+        {lastOrderNumber ? (
+          <div className="p-6 sm:p-10 text-center space-y-4 overflow-y-auto">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#15803D] text-white flex items-center justify-center">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-extrabold text-[#111111]">
+              Siparişiniz Başarıyla Oluşturuldu!
+            </h3>
+            <p className="text-sm text-[#71717A] max-w-md mx-auto">
+              Sipariş Numarası: <strong className="text-[#111111]">{lastOrderNumber}</strong>.
+              Siparişiniz gerçek zamanlı fiyat snapshot&apos;ı ile kaydedildi ve stoklar güncellendi.
+              Admin panelinden sipariş durumunu takip edebilirsiniz.
+            </p>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 px-6 rounded-xl bg-[#111111] text-white text-xs font-extrabold"
+            >
+              MAĞAZAYA DÖN
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit(onSubmit)} className="flex-1 overflow-y-auto">
+            <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-5">
+              {/* Sol: Teslimat + Ödeme Formu */}
+              <div className="md:col-span-7 space-y-3.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-[#111111] mb-1">Ad Soyad *</label>
+                    <input
+                      type="text"
+                      autoComplete="name"
+                      placeholder="Örn: Zeynep Kaya"
+                      {...register("fullName")}
+                      className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                    />
+                    {errors.fullName && (
+                      <p className="text-[11px] text-[#E11D48] mt-1">{errors.fullName.message}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#111111] mb-1">Cep Telefonu *</label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="05XX XXX XX XX"
+                      {...register("phone")}
+                      className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                    />
+                    {errors.phone && (
+                      <p className="text-[11px] text-[#E11D48] mt-1">{errors.phone.message}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#111111] mb-1">
+                    E-Posta (Fatura ve kargo bilgilendirmesi için)
+                  </label>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="ornek@eposta.com"
+                    {...register("email")}
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                  />
+                  {errors.email && (
+                    <p className="text-[11px] text-[#E11D48] mt-1">{errors.email.message}</p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-[#111111] mb-1">İl (81 İl) *</label>
+                    <select
+                      {...register("city", {
+                        onChange: (e) => {
+                          const nextCity = e.target.value;
+                          const nextDist = TURKEY_CITIES[nextCity]?.[0] || "Merkez";
+                          setValue("district", nextDist);
+                        },
+                      })}
+                      className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                    >
+                      {TURKEY_CITY_NAMES.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#111111] mb-1">İlçe *</label>
+                    <select
+                      {...register("district")}
+                      className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                    >
+                      {districts.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#111111] mb-1">Mahalle *</label>
+                  <input
+                    type="text"
+                    placeholder="Örn: Caferağa Mahallesi"
+                    {...register("neighborhood")}
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                  />
+                  {errors.neighborhood && (
+                    <p className="text-[11px] text-[#E11D48] mt-1">
+                      {errors.neighborhood.message}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#111111] mb-1">Açık Adres *</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Cadde, sokak, bina no, daire no..."
+                    {...register("address")}
+                    className="w-full p-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                  />
+                  {errors.address && (
+                    <p className="text-[11px] text-[#E11D48] mt-1">{errors.address.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#111111] mb-1">
+                    Sipariş Notu (Opsiyonel)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Teslimatla ilgili özel notunuz..."
+                    {...register("orderNote")}
+                    className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
+                  />
+                </div>
+
+                {/* Ödeme Yöntemleri */}
+                <div className="pt-2 space-y-2">
+                  <label className="block font-extrabold text-[#111111]">Ödeme Yöntemi *</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {[
+                      {
+                        val: "cod_cash",
+                        title: "Kapıda Nakit Ödeme",
+                        sub: "Şeffaf kargo ile görerek öde",
+                        icon: Banknote,
+                      },
+                      {
+                        val: "cod_card",
+                        title: "Kapıda Kredi Kartı",
+                        sub: "Kurye POS cihazı ile ödeme",
+                        icon: CreditCard,
+                      },
+                      {
+                        val: "paytr_online",
+                        title: "PayTR Online Ödeme",
+                        sub: "3D Secure · Ek ücret yok",
+                        icon: ShieldCheck,
+                      },
+                      {
+                        val: "bank_transfer",
+                        title: "Havale / EFT",
+                        sub: "IBAN ile hızlı ödeme",
+                        icon: Building2,
+                      },
+                    ].map((pm) => {
+                      const Icon = pm.icon;
+                      const active = selectedPayment === pm.val;
+                      return (
+                        <label
+                          key={pm.val}
+                          className={`p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 transition ${
+                            active
+                              ? "border-[#111111] bg-[#F6F6F6] ring-1 ring-[#111111]"
+                              : "border-[#E5E7EB] bg-white hover:border-neutral-400"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            value={pm.val}
+                            {...register("paymentMethod")}
+                            className="mt-0.5 accent-[#111111]"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#111111] flex items-center gap-1">
+                              <Icon className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{pm.title}</span>
+                            </div>
+                            <div className="text-[10.5px] text-[#71717A]">{pm.sub}</div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    {...register("acceptTerms")}
+                    className="mt-0.5 accent-[#111111]"
+                  />
+                  <span className="text-[11px] text-[#71717A] leading-snug">
+                    Ön Bilgilendirme Formu, Mesafeli Satış Sözleşmesi ve KVKK Aydınlatma Metnini
+                    okudum, onaylıyorum.
+                  </span>
+                </label>
+                {errors.acceptTerms && (
+                  <p className="text-[11px] text-[#E11D48]">{errors.acceptTerms.message}</p>
+                )}
+              </div>
+
+              {/* Sağ: Sipariş Özeti */}
+              <div className="md:col-span-5">
+                <div className="rounded-2xl bg-[#F6F6F6] border border-[#E5E7EB] p-4 space-y-3 sticky top-4">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#111111]">
+                    Sipariş Özeti ({pricing.totalQuantity} Ürün)
+                  </h3>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-[#E5E7EB] text-xs pr-1.5">
+                    {pricing.lines.map((l) => {
+                      const hasDiscount = l.lineSavingsKurus > 0;
+                      const thumb =
+                        l.image ||
+                        MOCK_PRODUCTS.find((p) => p.id === l.productId)?.images[0] ||
+                        "";
+                      return (
+                        <div key={l.variantId} className="py-2.5 flex items-center gap-3">
+                          <div className="relative w-14 h-[72px] rounded-lg overflow-hidden bg-white border border-[#E5E7EB] shrink-0">
+                            {thumb && (
+                              <Image
+                                src={thumb}
+                                alt={l.title}
+                                fill
+                                sizes="56px"
+                                className="object-cover"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="font-bold text-[#111111] leading-snug line-clamp-2">
+                              {l.title}
+                            </div>
+                            <div className="text-[10.5px] text-[#71717A]">
+                              Varyant: {l.color.toLocaleUpperCase("tr-TR")} / {l.size}
+                            </div>
+                            <div className="text-[10.5px] font-semibold text-[#71717A]">
+                              Adet: {l.quantity}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 tabular-nums space-y-0.5">
+                            {hasDiscount ? (
+                              <>
+                                <div className="text-[10.5px] text-[#71717A] line-through leading-none">
+                                  {formatTRY(l.lineRegularTotalKurus)}
+                                </div>
+                                <div className="font-extrabold text-[#15803D] leading-tight">
+                                  {formatTRY(l.lineFinalTotalKurus)}
+                                </div>
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-[#E11D48] text-white text-[9.5px] font-extrabold leading-none">
+                                  -%{l.effectiveDiscountPct}
+                                </span>
+                              </>
+                            ) : (
+                              <div className="font-extrabold text-[#111111]">
+                                {formatTRY(l.lineFinalTotalKurus)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 border-t border-[#E5E7EB] space-y-1.5 text-xs tabular-nums">
+                    {submitError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[#E11D48] text-xs font-semibold mb-2">
+                        {submitError}
+                      </div>
+                    )}
+                    <div className="flex justify-between text-[#71717A]">
+                      <span>Normal Toplam</span>
+                      <span>{formatTRY(pricing.regularSubtotalKurus)}</span>
+                    </div>
+                    {pricing.totalSavingsKurus > 0 && (
+                      <div className="flex justify-between text-[#15803D] font-bold">
+                        <span>Kampanya İndirimi</span>
+                        <span>-{formatTRY(pricing.totalSavingsKurus)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-[#71717A]">
+                      <span>Kargo Bedeli</span>
+                      <span className={pricing.shippingFeeKurus === 0 ? "text-[#15803D] font-bold" : ""}>
+                        {pricing.shippingFeeKurus === 0
+                          ? "ÜCRETSİZ"
+                          : formatTRY(pricing.shippingFeeKurus)}
+                      </span>
+                    </div>
+                    {codFee > 0 && (
+                      <div className="flex justify-between text-[#71717A]">
+                        <span>Kapıda Ödeme Hizmet Bedeli</span>
+                        <span>{formatTRY(codFee)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-base font-extrabold text-[#111111] pt-2 border-t border-[#E5E7EB]">
+                      <span>Toplam Ödeme</span>
+                      <span>{formatTRY(grandTotalKurus)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Sabit Alt Siparişi Tamamla Barı */}
+            <div className="sticky bottom-0 bg-white border-t border-[#E5E7EB] px-4 sm:px-6 py-3.5 pb-safe flex items-center justify-between gap-3">
+              <div className="tabular-nums">
+                <div className="text-[10.5px] text-[#71717A] font-semibold">Toplam Tutar</div>
+                <div className="text-base font-extrabold text-[#111111]">
+                  {formatTRY(grandTotalKurus)}
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={submitting || pricing.totalQuantity === 0}
+                className="h-12 px-6 sm:px-8 rounded-xl bg-[#15803D] hover:bg-emerald-800 disabled:bg-neutral-300 text-white text-xs sm:text-sm font-extrabold tracking-wide transition"
+              >
+                {submitting ? "İŞLENİYOR..." : "SİPARİŞİ TAMAMLA"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

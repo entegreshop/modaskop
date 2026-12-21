@@ -1,0 +1,13 @@
+node_modules/
+.next/
+dist/
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+*.log
+.DS_Store
+storefront/data/modaskop-db.json
+storefront/data/modaskop-db.json.tmp
+storefront/data/uploads/*
+!storefront/data/uploads/.gitkeep

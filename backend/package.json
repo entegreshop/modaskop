@@ -1,0 +1,28 @@
+{
+  "name": "@modaskop/backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MODASKOP.COM — Medusa.js v2 Backend + Dynamic Campaign Engine",
+  "scripts": {
+    "build": "medusa build",
+    "dev": "medusa develop",
+    "start": "medusa db:migrate --skip-links && medusa db:sync-links --execute-safe && medusa start -H 0.0.0.0",
+    "db:migrate": "medusa db:migrate"
+  },
+  "dependencies": {
+    "@medusajs/admin-sdk": "2.15.3",
+    "@medusajs/cli": "2.15.3",
+    "@medusajs/framework": "2.15.3",
+    "@medusajs/medusa": "2.15.3",
+    "@medusajs/ui": "4.1.13",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

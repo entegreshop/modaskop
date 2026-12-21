@@ -1,0 +1,352 @@
+import crypto from "node:crypto"
+import { NextRequest, NextResponse } from "next/server"
+import {
+  readDb,
+  writeDb,
+  type AdminProduct,
+  type OrderStatus,
+  type StoreSettings,
+} from "@/lib/server-db"
+import type { CampaignConfig } from "@/lib/campaign-engine"
+
+export const dynamic = "force-dynamic"
+
+export async function GET() {
+  const db = readDb()
+  return NextResponse.json(db, {
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+    },
+  })
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as {
+      type:
+        | "campaign"
+        | "settings"
+        | "product"
+        | "create_product"
+        | "bulk_product_status"
+        | "delete_products"
+        | "bulk_order_status"
+        | "merge_orders"
+      payload: unknown
+    }
+    const db = readDb()
+
+    if (body.type === "campaign") {
+      const next = body.payload as Partial<CampaignConfig>
+      db.campaign = { ...db.campaign, ...next }
+      db.auditLogs.unshift({
+        id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+        createdAt: new Date().toISOString(),
+        actor: "admin",
+        action: "campaign_settings_updated",
+        summary: `Kampanya ayarları güncellendi (Min: ${(
+          db.campaign.minUnlockPriceKurus / 100
+        ).toLocaleString("tr-TR")} TL)`,
+      })
+      writeDb(db)
+      return NextResponse.json({ ok: true, campaign: db.campaign })
+    }
+
+    if (body.type === "settings") {
+      const next = body.payload as Partial<StoreSettings>
+      db.settings = {
+        ...db.settings,
+        ...next,
+        paymentMethods: {
+          ...db.settings.paymentMethods,
+          ...(next.paymentMethods || {}),
+        },
+        integrations: {
+          ...db.settings.integrations,
+          ...(next.integrations || {}),
+        },
+        storeProfile: {
+          ...db.settings.storeProfile,
+          ...(next.storeProfile || {}),
+        },
+        shippingConfig: {
+          ...db.settings.shippingConfig,
+          ...(next.shippingConfig || {}),
+        },
+        paymentConfig: {
+          ...db.settings.paymentConfig,
+          ...(next.paymentConfig || {}),
+        },
+        erpConfig: {
+          ...db.settings.erpConfig,
+          ...(next.erpConfig || {}),
+        },
+        categories: Array.isArray(next.categories)
+          ? next.categories
+          : db.settings.categories,
+      }
+      // Sync shipping fees to campaign config & payment methods
+      db.settings.shippingFeeKurus = Math.round(
+        (db.settings.shippingConfig.standardShippingFee ?? 99) * 100
+      )
+      db.settings.freeShippingThresholdKurus = Math.round(
+        (db.settings.shippingConfig.freeShippingThreshold ?? 2000) * 100
+      )
+      db.settings.codFeeKurus = Math.round(
+        (db.settings.paymentConfig.cashOnDelivery.adjustmentValue ?? 49) * 100
+      )
+      db.campaign.shippingFeeKurus = db.settings.shippingFeeKurus
+      db.campaign.freeShippingThresholdKurus = db.settings.freeShippingThresholdKurus
+      db.campaign.codFeeKurus = db.settings.codFeeKurus
+      db.settings.paymentMethods = {
+        cod_cash: db.settings.paymentConfig.cashOnDelivery.active,
+        cod_card: db.settings.paymentConfig.cardOnDelivery.active,
+        paytr_online: db.settings.paymentConfig.paytr.active,
+        bank_transfer: db.settings.paymentConfig.bankTransfer.active,
+      }
+
+      db.auditLogs.unshift({
+        id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+        createdAt: new Date().toISOString(),
+        actor: "admin",
+        action: "store_settings_updated",
+        summary: "Mağaza, kargo, ödeme, muhasebe ve reklam ayarları kaydedildi.",
+      })
+      writeDb(db)
+      return NextResponse.json({ ok: true, settings: db.settings })
+    }
+
+    if (body.type === "product") {
+      const patch = body.payload as Partial<AdminProduct> & { id: string }
+      const idx = db.products.findIndex((p) => p.id === patch.id)
+      if (idx === -1) {
+        return NextResponse.json({ error: "Ürün bulunamadı." }, { status: 404 })
+      }
+      const merged: AdminProduct = { ...db.products[idx], ...patch }
+      if (
+        merged.minimumSellingPriceKurus !== null &&
+        merged.minimumSellingPriceKurus > merged.regularPriceKurus
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Minimum satış fiyatı normal satış fiyatından yüksek olamaz. Kayıt engellendi.",
+          },
+          { status: 400 }
+        )
+      }
+      db.products[idx] = merged
+      db.auditLogs.unshift({
+        id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+        createdAt: new Date().toISOString(),
+        actor: "admin",
+        action: "product_updated",
+        summary: `${merged.title} güncellendi`,
+      })
+      writeDb(db)
+      return NextResponse.json({ ok: true, product: merged })
+    }
+
+    if (body.type === "create_product") {
+      const prod = body.payload as AdminProduct
+      if (!prod?.title?.trim()) {
+        return NextResponse.json({ error: "Ürün adı zorunludur." }, { status: 400 })
+      }
+      db.products.unshift(prod)
+      db.auditLogs.unshift({
+        id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+        createdAt: new Date().toISOString(),
+        actor: "admin",
+        action: "product_created",
+        summary: `Yeni ürün eklendi: ${prod.title}`,
+      })
+      writeDb(db)
+      return NextResponse.json({ ok: true, product: prod }, { status: 201 })
+    }
+
+    if (body.type === "bulk_product_status") {
+      const { productIds, isActive } = body.payload as {
+        productIds: string[]
+        isActive: boolean
+      }
+      const idSet = new Set(productIds || [])
+      let count = 0
+      for (const prod of db.products) {
+        if (idSet.has(prod.id)) {
+          prod.isActive = Boolean(isActive)
+          count++
+        }
+      }
+      if (count > 0) {
+        db.auditLogs.unshift({
+          id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+          createdAt: new Date().toISOString(),
+          actor: "admin",
+          action: isActive ? "products_activated" : "products_deactivated",
+          summary: `${count} ürün ${isActive ? "aktif" : "pasif"} yapıldı`,
+        })
+        writeDb(db)
+      }
+      return NextResponse.json({ ok: true, updatedCount: count })
+    }
+
+    if (body.type === "delete_products") {
+      const { productIds } = body.payload as { productIds: string[] }
+      const idSet = new Set(productIds || [])
+      const before = db.products.length
+      db.products = db.products.filter((p) => !idSet.has(p.id))
+      const deletedCount = before - db.products.length
+      if (deletedCount > 0) {
+        db.auditLogs.unshift({
+          id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+          createdAt: new Date().toISOString(),
+          actor: "admin",
+          action: "products_deleted",
+          summary: `${deletedCount} ürün silindi`,
+        })
+        writeDb(db)
+      }
+      return NextResponse.json({ ok: true, deletedCount })
+    }
+
+    if (body.type === "bulk_order_status") {
+      const { orderIds, status } = body.payload as {
+        orderIds: string[]
+        status: OrderStatus
+      }
+      const idSet = new Set(orderIds || [])
+      let count = 0
+      const now = new Date().toISOString()
+      for (const ord of db.orders) {
+        if (idSet.has(ord.id)) {
+          ord.status = status
+          ord.updatedAt = now
+          count++
+        }
+      }
+      writeDb(db)
+      return NextResponse.json({ ok: true, updatedCount: count })
+    }
+
+    if (body.type === "merge_orders") {
+      const { orderIds } = body.payload as { orderIds: string[] }
+      const uniqueIds = Array.from(new Set(orderIds || []))
+      if (uniqueIds.length < 2) {
+        return NextResponse.json(
+          { error: "Birleştirmek için en az 2 sipariş seçmelisiniz." },
+          { status: 400 }
+        )
+      }
+      const targets = uniqueIds
+        .map((id) => db.orders.find((o) => o.id === id))
+        .filter((o): o is NonNullable<typeof o> => Boolean(o))
+
+      if (targets.length < 2) {
+        return NextResponse.json(
+          { error: "Seçili siparişlerden en az 2 geçerli sipariş bulunamadı." },
+          { status: 404 }
+        )
+      }
+
+      const closed = targets.find(
+        (o) => o.status === "cancelled" || o.status === "delivered" || o.status === "returned"
+      )
+      if (closed) {
+        return NextResponse.json(
+          { error: `#${closed.orderNumber} siparişi kapalı durumda olduğu için birleştirilemez.` },
+          { status: 400 }
+        )
+      }
+
+      const primary = targets[0]
+      const now = new Date().toISOString()
+      const allItems = targets.flatMap((t) => t.items)
+      const regularSubtotalKurus = targets.reduce(
+        (s, t) => s + t.pricing.regularSubtotalKurus,
+        0
+      )
+      const campaignDiscountKurus = targets.reduce(
+        (s, t) => s + t.pricing.campaignDiscountKurus,
+        0
+      )
+      const discountedSubtotalKurus = targets.reduce(
+        (s, t) => s + t.pricing.discountedSubtotalKurus,
+        0
+      )
+      const totalCostKurus = targets.reduce((s, t) => s + t.pricing.totalCostKurus, 0)
+      const singleShippingFeeKurus =
+        discountedSubtotalKurus >= db.settings.freeShippingThresholdKurus
+          ? 0
+          : Math.min(...targets.map((t) => t.pricing.shippingFeeKurus))
+      const singleCodFeeKurus = primary.pricing.codFeeKurus
+      const grandTotalKurus = Math.max(
+        0,
+        discountedSubtotalKurus + singleShippingFeeKurus + singleCodFeeKurus
+      )
+
+      const mergedOrderNumber = `MSK-${String(100001 + db.orders.length)}`
+      const mergedOrder = {
+        ...primary,
+        id: `ord_${crypto.randomUUID().slice(0, 12)}`,
+        orderNumber: mergedOrderNumber,
+        idempotencyKey: `merge_${crypto.randomUUID()}`,
+        createdAt: now,
+        updatedAt: now,
+        status: "approved" as OrderStatus,
+        shipping: {
+          ...primary.shipping,
+          trackingNumber: undefined,
+          trackingUrl: undefined,
+          shippingFeeKurus: singleShippingFeeKurus,
+          codFeeKurus: singleCodFeeKurus,
+        },
+        pricing: {
+          campaignActive: targets.some((t) => t.pricing.campaignActive),
+          regularSubtotalKurus,
+          campaignDiscountKurus,
+          discountedSubtotalKurus,
+          shippingFeeKurus: singleShippingFeeKurus,
+          codFeeKurus: singleCodFeeKurus,
+          grandTotalKurus,
+          totalCostKurus,
+          estimatedGrossContributionKurus: discountedSubtotalKurus - totalCostKurus,
+        },
+        items: allItems,
+        mergedFrom: targets.map((t) => t.orderNumber),
+      }
+
+      const barcodeWarnings = targets
+        .filter((t) => t.shipping.trackingNumber)
+        .map(
+          (t) =>
+            `#${t.orderNumber} (${t.shipping.trackingNumber}) barkodunu kargo panelinden iptal etmeyi unutmayın.`
+        )
+
+      for (const t of targets) {
+        t.status = "cancelled"
+        t.updatedAt = now
+        t.mergedInto = mergedOrderNumber
+      }
+
+      db.orders.unshift(mergedOrder)
+      db.auditLogs.unshift({
+        id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+        createdAt: now,
+        actor: "admin",
+        action: "orders_merged",
+        summary: `${targets.map((t) => "#" + t.orderNumber).join(", ")} siparişleri #${mergedOrderNumber} olarak tek kargoda birleştirildi`,
+      })
+      writeDb(db)
+      return NextResponse.json({
+        ok: true,
+        order: mergedOrder,
+        barcodeWarnings,
+      })
+    }
+
+    return NextResponse.json({ error: "Geçersiz işlem tipi." }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "İşlem kaydedilemedi." }, { status: 500 })
+  }
+}

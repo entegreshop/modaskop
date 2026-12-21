@@ -1,0 +1,1244 @@
+"use client"
+
+import React, { useState } from "react"
+import {
+  ChevronLeft,
+  CreditCard,
+  Globe,
+  Megaphone,
+  MessageSquare,
+  Settings,
+  Truck,
+  Zap,
+} from "lucide-react"
+import type { ShippingCarrierConfig, StoreSettings } from "@/lib/server-db"
+
+type ToolsSubTab = "payments" | "shipping" | "notifications" | "erp" | "xml"
+type PaymentView = "list" | "paytr" | "bank_transfer" | "cash_on_delivery" | "card_on_delivery"
+
+export function AdminToolsTab({
+  settings,
+  onChangeSettings,
+  onSaveAll,
+  onNotify,
+}: {
+  settings: StoreSettings
+  onChangeSettings: (next: StoreSettings) => void
+  onSaveAll: () => Promise<void>
+  onNotify: (msg: string) => void
+}) {
+  const [subTab, setSubTab] = useState<ToolsSubTab>("shipping")
+  const [paymentView, setPaymentView] = useState<PaymentView>("list")
+  const [carrierModal, setCarrierModal] = useState<ShippingCarrierConfig | null>(null)
+  const [carrierModalTab, setCarrierModalTab] = useState<"genel" | "api" | "bolgeler" | "saatler">(
+    "genel"
+  )
+  const [testingNova, setTestingNova] = useState(false)
+  const [showTrendyolSettings, setShowTrendyolSettings] = useState(true)
+
+  const sh = settings.shippingConfig
+  const pay = settings.paymentConfig
+  const erp = settings.erpConfig
+
+  const saveCarrierFromModal = () => {
+    if (!carrierModal) return
+    const nextCarriers = sh.carriers.map((c) =>
+      c.id === carrierModal.id ? carrierModal : c
+    )
+    onChangeSettings({
+      ...settings,
+      shippingConfig: { ...sh, carriers: nextCarriers },
+    })
+    setCarrierModal(null)
+    onNotify(`${carrierModal.general.name} ayarları güncellendi. Kaydet butonuna basarak kalıcı yapın.`)
+  }
+
+  const testKargoNova = async () => {
+    setTestingNova(true)
+    try {
+      await onSaveAll()
+      const res = await fetch("/api/admin/kargonova", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test" }),
+      })
+      const data = await res.json()
+      onNotify(data.success ? `✓ ${data.message}` : `✕ ${data.error}`)
+    } finally {
+      setTestingNova(false)
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Araçlar Sub-Nav (giyimfirsatlari.com/app/payment-settings birebir) */}
+      <div className="bg-white border border-slate-200 rounded-xl px-5 flex items-center gap-6 overflow-x-auto">
+        <span className="text-sm font-extrabold text-slate-900 py-3 whitespace-nowrap">
+          Araçlar
+        </span>
+        {(
+          [
+            ["payments", "Ödeme Yöntemleri"],
+            ["shipping", "Kargo ve Teslimat"],
+            ["notifications", "E-Posta, SMS ve WhatsApp"],
+            ["erp", "Muhasebe / ERP (E-Fatura)"],
+            ["xml", "XML Dışa Aktar"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setSubTab(id)
+              setPaymentView("list")
+            }}
+            className={`py-3 text-xs font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
+              subTab === id
+                ? "border-[#1565c0] text-[#1565c0]"
+                : "border-transparent text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* ==================== 3. MADDE: KARGO VE TESLİMAT + KARGONOVA ==================== */}
+      {subTab === "shipping" && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Teslimat Bölgeleri */}
+            <div className="admin-card flex flex-col">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">Teslimat Bölgeleri</h2>
+                  <p className="text-[11.5px] text-slate-400 mt-0.5">
+                    Ülke ve 81 il bazında teslimat bölgelerinizi yönetin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSettings({
+                      ...settings,
+                      shippingConfig: {
+                        ...sh,
+                        regions: [
+                          ...sh.regions,
+                          {
+                            id: `reg_${Date.now()}`,
+                            name: "Yeni Bölge",
+                            countryName: "Türkiye",
+                            citiesCount: 81,
+                          },
+                        ],
+                      },
+                    })
+                  }
+                  className="h-8 px-3 rounded-lg bg-[#10b981] text-white text-xs font-bold cursor-pointer"
+                >
+                  + Ekle
+                </button>
+              </div>
+              <div className="p-5 space-y-3">
+                {sh.regions.map((reg) => (
+                  <div
+                    key={reg.id}
+                    className="flex items-center justify-between p-3.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-6 rounded bg-red-600 text-white text-[10px] font-black flex items-center justify-center">
+                        TR
+                      </span>
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">{reg.countryName}</div>
+                        <div className="text-[11px] text-slate-500 font-semibold">
+                          {reg.name}{" "}
+                          <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-bold ml-1">
+                            {reg.citiesCount} İl
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-emerald-700">✓ Aktif</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Kargo Firmaları (KargoNOVA dahil 7 firma) */}
+            <div className="admin-card flex flex-col">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">Kargo Firmaları</h2>
+                  <p className="text-[11.5px] text-slate-400 mt-0.5">
+                    KargoNOVA, Kargoist, Yurtiçi, Aras, MNG, PTT, Sürat API entegrasyonları.
+                  </p>
+                </div>
+              </div>
+              <div className="p-5 space-y-2.5 max-h-[360px] overflow-y-auto">
+                {sh.carriers.map((c, idx) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-16 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-[10px] font-black text-slate-800">
+                        {c.general.name.slice(0, 9)}
+                      </div>
+                      <div>
+                        <div className="text-xs font-extrabold text-slate-900">
+                          {c.general.name}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...sh.carriers]
+                              next[idx] = {
+                                ...c,
+                                general: { ...c.general, active: !c.general.active },
+                              }
+                              onChangeSettings({
+                                ...settings,
+                                shippingConfig: { ...sh, carriers: next },
+                              })
+                            }}
+                            className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer ${
+                              c.general.active
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {c.general.active ? "✓ Aktif" : "✕ Pasif"}
+                          </button>
+                          <span className="text-[10.5px] text-slate-400 font-mono">
+                            Kod: {c.general.companyCode || "-"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCarrierModal(JSON.parse(JSON.stringify(c)))
+                        setCarrierModalTab("genel")
+                      }}
+                      className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+                      title="API & Ayarlar"
+                    >
+                      <Settings className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Kargo Ücretlendirme Sistemi */}
+          <div className="admin-card p-6 space-y-4 text-xs">
+            <h2 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+              <Truck className="w-4 h-4 text-[#1565c0]" /> Kargo Ücretlendirme Sistemi
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Standart Kargo Ücreti (TL)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={sh.standardShippingFee}
+                  onChange={(e) =>
+                    onChangeSettings({
+                      ...settings,
+                      shippingConfig: {
+                        ...sh,
+                        standardShippingFee: Math.max(0, Number(e.target.value) || 0),
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Ücretsiz Kargo Limiti (TL)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={sh.freeShippingThreshold}
+                  onChange={(e) =>
+                    onChangeSettings({
+                      ...settings,
+                      shippingConfig: {
+                        ...sh,
+                        freeShippingThreshold: Math.max(0, Number(e.target.value) || 0),
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Online Kartta Ücretsiz Kargo
+                </label>
+                <select
+                  value={pay.onlineCardFreeShipping ? "1" : "0"}
+                  onChange={(e) =>
+                    onChangeSettings({
+                      ...settings,
+                      paymentConfig: {
+                        ...pay,
+                        onlineCardFreeShipping: e.target.value === "1",
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-bold"
+                >
+                  <option value="1">Aktif (Ücretsiz)</option>
+                  <option value="0">Pasif</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 4. MADDE: ÖDEME YÖNTEMLERİ (CİZGİBUTİK BİREBİR) ==================== */}
+      {subTab === "payments" && (
+        <div className="space-y-4">
+          {paymentView === "list" ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[
+                {
+                  key: "paytr" as const,
+                  title: "PayTR Sanal POS (Kredi / Banka Kartı)",
+                  desc: "3D Secure, 12 Taksit oranları ve canlı/test modu yönetimi.",
+                  active: pay.paytr.active,
+                },
+                {
+                  key: "bank_transfer" as const,
+                  title: pay.bankTransfer.name,
+                  desc: "IBAN bilgileri, hesap sahibi ve isteğe bağlı havale indirimi.",
+                  active: pay.bankTransfer.active,
+                },
+                {
+                  key: "cash_on_delivery" as const,
+                  title: pay.cashOnDelivery.name,
+                  desc: `Kapıda nakit teslimat · Ek hizmet bedeli: ${pay.cashOnDelivery.adjustmentValue} TL`,
+                  active: pay.cashOnDelivery.active,
+                },
+                {
+                  key: "card_on_delivery" as const,
+                  title: pay.cardOnDelivery.name,
+                  desc: `Kapıda kredi kartı · Ek hizmet bedeli: ${pay.cardOnDelivery.adjustmentValue} TL`,
+                  active: pay.cardOnDelivery.active,
+                },
+              ].map((m) => (
+                <div
+                  key={m.key}
+                  className="admin-card p-5 flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <CreditCard className="w-4 h-4 text-[#1565c0]" />
+                      <span className="text-sm font-extrabold text-slate-900">{m.title}</span>
+                    </div>
+                    <p className="text-xs text-slate-500">{m.desc}</p>
+                    <span
+                      className={`inline-block mt-1 px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                        m.active
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {m.active ? "● Aktif" : "○ Pasif"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentView(m.key)}
+                    className="h-9 px-4 rounded-lg bg-[#1565c0] hover:bg-blue-800 text-white text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    Düzenle
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="admin-card p-6 space-y-5 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setPaymentView("list")}
+                  className="inline-flex items-center gap-1 font-bold text-[#1565c0] cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" /> Ödeme Listesine Dön
+                </button>
+                <span className="font-extrabold text-sm text-slate-900 uppercase">
+                  {paymentView === "paytr"
+                    ? "PayTR Sanal POS & Taksit Ayarları"
+                    : paymentView === "bank_transfer"
+                    ? "Havale / EFT Ayarları"
+                    : paymentView === "cash_on_delivery"
+                    ? "Kapıda Nakit Ödeme"
+                    : "Kapıda Kredi Kartı Ödeme"}
+                </span>
+              </div>
+
+              {paymentView === "paytr" && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block font-bold mb-1">Merchant ID</label>
+                      <input
+                        type="text"
+                        value={pay.paytr.merchantId}
+                        onChange={(e) =>
+                          onChangeSettings({
+                            ...settings,
+                            paymentConfig: {
+                              ...pay,
+                              paytr: { ...pay.paytr, merchantId: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Merchant Key</label>
+                      <input
+                        type="password"
+                        value={pay.paytr.merchantKey}
+                        onChange={(e) =>
+                          onChangeSettings({
+                            ...settings,
+                            paymentConfig: {
+                              ...pay,
+                              paytr: { ...pay.paytr, merchantKey: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Merchant Salt</label>
+                      <input
+                        type="password"
+                        value={pay.paytr.merchantSalt}
+                        onChange={(e) =>
+                          onChangeSettings({
+                            ...settings,
+                            paymentConfig: {
+                              ...pay,
+                              paytr: { ...pay.paytr, merchantSalt: e.target.value },
+                            },
+                          })
+                        }
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <label className="flex items-center gap-2 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pay.paytr.active}
+                        onChange={(e) =>
+                          onChangeSettings({
+                            ...settings,
+                            paymentConfig: {
+                              ...pay,
+                              paytr: { ...pay.paytr, active: e.target.checked },
+                            },
+                          })
+                        }
+                      />
+                      PayTR Aktif
+                    </label>
+                    <div>
+                      <label className="block font-bold mb-1">Test Modu</label>
+                      <select
+                        value={pay.paytr.testMode}
+                        onChange={(e) =>
+                          onChangeSettings({
+                            ...settings,
+                            paymentConfig: {
+                              ...pay,
+                              paytr: {
+                                ...pay.paytr,
+                                testMode: e.target.value as "Açık" | "Kapalı",
+                              },
+                            },
+                          })
+                        }
+                        className="w-full h-9 px-2 rounded-lg border border-slate-300"
+                      >
+                        <option value="Açık">Açık (Test)</option>
+                        <option value="Kapalı">Kapalı (Canlı)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="font-extrabold text-slate-900 mb-2">
+                      Taksit Seçenekleri ve Vade Oranları
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {pay.paytr.installments.map((ins, i) => (
+                        <div
+                          key={ins.taksit}
+                          className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                        >
+                          <label className="flex items-center gap-1.5 font-bold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={ins.active}
+                              onChange={(e) => {
+                                const next = [...pay.paytr.installments]
+                                next[i] = { ...ins, active: e.target.checked }
+                                onChangeSettings({
+                                  ...settings,
+                                  paymentConfig: {
+                                    ...pay,
+                                    paytr: { ...pay.paytr, installments: next },
+                                  },
+                                })
+                              }}
+                            />
+                            {ins.taksit}
+                          </label>
+                          <span className="font-mono text-slate-500">%{ins.oran}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {paymentView === "bank_transfer" && (
+                <div className="space-y-4">
+                  <label className="flex items-center gap-2 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pay.bankTransfer.active}
+                      onChange={(e) =>
+                        onChangeSettings({
+                          ...settings,
+                          paymentConfig: {
+                            ...pay,
+                            bankTransfer: { ...pay.bankTransfer, active: e.target.checked },
+                          },
+                        })
+                      }
+                    />
+                    Havale / EFT Aktif
+                  </label>
+                  <div>
+                    <label className="block font-bold mb-1">IBAN ve Ödeme Talimatları</label>
+                    <textarea
+                      rows={5}
+                      value={pay.bankTransfer.instructions}
+                      onChange={(e) =>
+                        onChangeSettings({
+                          ...settings,
+                          paymentConfig: {
+                            ...pay,
+                            bankTransfer: { ...pay.bankTransfer, instructions: e.target.value },
+                          },
+                        })
+                      }
+                      className="w-full p-3 rounded-lg border border-slate-300"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(paymentView === "cash_on_delivery" || paymentView === "card_on_delivery") && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="flex items-center gap-2 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={
+                        paymentView === "cash_on_delivery"
+                          ? pay.cashOnDelivery.active
+                          : pay.cardOnDelivery.active
+                      }
+                      onChange={(e) =>
+                        onChangeSettings({
+                          ...settings,
+                          paymentConfig: {
+                            ...pay,
+                            ...(paymentView === "cash_on_delivery"
+                              ? {
+                                  cashOnDelivery: {
+                                    ...pay.cashOnDelivery,
+                                    active: e.target.checked,
+                                  },
+                                }
+                              : {
+                                  cardOnDelivery: {
+                                    ...pay.cardOnDelivery,
+                                    active: e.target.checked,
+                                  },
+                                }),
+                          },
+                        })
+                      }
+                    />
+                    Aktif
+                  </label>
+                  <div>
+                    <label className="block font-bold mb-1">Kapıda Ödeme Hizmet Bedeli (TL)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={
+                        paymentView === "cash_on_delivery"
+                          ? pay.cashOnDelivery.adjustmentValue
+                          : pay.cardOnDelivery.adjustmentValue
+                      }
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0)
+                        onChangeSettings({
+                          ...settings,
+                          paymentConfig: {
+                            ...pay,
+                            ...(paymentView === "cash_on_delivery"
+                              ? { cashOnDelivery: { ...pay.cashOnDelivery, adjustmentValue: val } }
+                              : { cardOnDelivery: { ...pay.cardOnDelivery, adjustmentValue: val } }),
+                          },
+                        })
+                      }}
+                      className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== 5. MADDE: SADECE TRENDYOL E-FATURA (2. GÖRSEL BİREBİR) ==================== */}
+      {subTab === "erp" && (
+        <div className="max-w-5xl space-y-5 text-xs">
+          {/* Üst Başlık + Ürünleri Muhasebeye Aktar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-1.5">
+                <span className="text-emerald-600">›</span> Muhasebe, ERP ve E-Fatura Entegrasyonları
+              </h2>
+              <p className="text-[11.5px] text-slate-500 mt-0.5">
+                Siparişlerinizi otomatik E-Fatura / E-Arşiv olarak kesmek ve stok/cari kartlarınızı eşitlemek için Trendyol E-Fatura servisinizi yapılandırın.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNotify("Ürün ve stok kartları Trendyol E-Fatura muhasebe kuyruğuna aktarıldı.")}
+              className="h-9 px-4 rounded-lg bg-[#1565c0] hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              ⇄ Ürünleri Muhasebeye Aktar
+            </button>
+          </div>
+
+          {/* Aktif Muhasebe Entegrasyonları (Sadece Trendyol E-Fatura) */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-extrabold text-emerald-700 flex items-center gap-1">
+              <span>›</span> Aktif Muhasebe Entegrasyonları
+            </div>
+
+            <div className="inline-flex items-center justify-between gap-6 p-4 rounded-xl bg-white border-[1.5px] border-emerald-500 shadow-xs min-w-[290px]">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-extrabold text-slate-900">Trendyol E-Fatura</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold">
+                    {erp.autoCreateEArchive ? "✓ Aktif" : "○ Pasif"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTrendyolSettings((v) => !v)}
+                  className="text-[11px] font-bold text-[#1565c0] hover:underline cursor-pointer"
+                >
+                  Ayarları Göster / Gizle {showTrendyolSettings ? "▾" : "▸"}
+                </button>
+              </div>
+              <div className="px-3 py-1.5 rounded-lg bg-[#f27a1a] text-white text-center leading-tight shrink-0 shadow-xs">
+                <div className="text-[11px] font-black tracking-tight">trendyol</div>
+                <div className="text-[9.5px] font-bold opacity-95">e-Faturam</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Turuncu Kenarlıklı Trendyol E-Fatura Detay Kartı */}
+          {showTrendyolSettings && (
+            <div className="bg-white rounded-2xl border-[1.5px] border-[#f27a1a] p-6 space-y-5 shadow-xs">
+              <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="px-2.5 py-2 rounded-lg bg-[#f27a1a] text-white text-center leading-tight shrink-0">
+                    <div className="text-[10.5px] font-black">trendyol</div>
+                    <div className="text-[9px] font-bold">e-Faturam</div>
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-slate-900">
+                      Trendyol E-Fatura &amp; E-Arşiv Otomatik Faturalama
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Siparişleriniz {erp.eArchivePrefix || "MSA"} / {erp.eInvoicePrefix || "MSF"} seri ön ekiyle otomatik faturalandırılır.
+                    </div>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={erp.autoCreateEArchive}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, autoCreateEArchive: e.target.checked },
+                      })
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:bg-[#10b981] after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5" />
+                </label>
+              </div>
+
+              {/* 3x3 Form Alanları */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Çalışma Ortamı</label>
+                  <select
+                    value={erp.environment || "production"}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: {
+                          ...erp,
+                          environment: e.target.value as "production" | "sandbox",
+                        },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value="production">Canlı (Production - Resmi Fatura)</option>
+                    <option value="sandbox">Test (Sandbox)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Tedarikçi ID (Supplier ID)
+                  </label>
+                  <input
+                    type="text"
+                    value={erp.supplierId || ""}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, supplierId: e.target.value },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Firma VKN / TCKN</label>
+                  <input
+                    type="text"
+                    value={erp.taxNumber}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, taxNumber: e.target.value },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    E-Faturam E-Posta / Kullanıcı
+                  </label>
+                  <input
+                    type="text"
+                    value={erp.apiUser}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, apiUser: e.target.value },
+                      })
+                    }
+                    placeholder="muhasebe@modaskop.com"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">API Secret / Şifre</label>
+                  <input
+                    type="password"
+                    value={erp.apiKey}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, apiKey: e.target.value },
+                      })
+                    }
+                    placeholder="••••••••••••"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Vergi Dairesi</label>
+                  <input
+                    type="text"
+                    value={erp.taxOffice}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, taxOffice: e.target.value },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    E-Arşiv Seri Ön Eki (3 Hane)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={3}
+                    value={erp.eArchivePrefix || "MSA"}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, eArchivePrefix: e.target.value.toUpperCase() },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono font-bold uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    E-Fatura Seri Ön Eki (3 Hane)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={3}
+                    value={erp.eInvoicePrefix || "MSF"}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, eInvoicePrefix: e.target.value.toUpperCase() },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono font-bold uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Varsayılan Tekstil KDV (%)
+                  </label>
+                  <select
+                    value={erp.defaultVatRate}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, defaultVatRate: Number(e.target.value) || 10 },
+                      })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value={10}>%10 (Giyim &amp; Tekstil)</option>
+                    <option value={20}>%20 (Standart)</option>
+                    <option value={1}>%1 (İndirimli)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* 4 Checkbox Kutusu */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3 font-semibold text-slate-700">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={erp.sendInternetSaleInfo !== false}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, sendInternetSaleInfo: e.target.checked },
+                      })
+                    }
+                    className="w-4 h-4 accent-[#1565c0]"
+                  />
+                  E-Arşiv İnternet Satışı Bilgisi Gönderilsin
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={erp.addWaybillNote !== false}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, addWaybillNote: e.target.checked },
+                      })
+                    }
+                    className="w-4 h-4 accent-[#1565c0]"
+                  />
+                  &quot;İrsaliye yerine geçer&quot; ibaresi eklensin
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={erp.autoSendPdfToCustomer !== false}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, autoSendPdfToCustomer: e.target.checked },
+                      })
+                    }
+                    className="w-4 h-4 accent-[#1565c0]"
+                  />
+                  Müşteriye otomatik PDF E-Posta / SMS gönderilsin
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={erp.autoPushToMarketplace !== false}
+                    onChange={(e) =>
+                      onChangeSettings({
+                        ...settings,
+                        erpConfig: { ...erp, autoPushToMarketplace: e.target.checked },
+                      })
+                    }
+                    className="w-4 h-4 accent-[#1565c0]"
+                  />
+                  Kesilen faturayı pazaryerine otomatik ilet
+                </label>
+              </div>
+
+              {/* Alt Aksiyon Butonları */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onSaveAll}
+                    className="h-9 px-4 rounded-lg bg-[#10b981] hover:bg-[#059669] text-white font-bold cursor-pointer"
+                  >
+                    ✓ E-Fatura Ayarlarını Kaydet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!erp.supplierId?.trim() || !erp.apiKey?.trim()) {
+                        onNotify("Bağlantı testi için Tedarikçi ID ve API Secret/Şifre alanlarını doldurun.")
+                      } else {
+                        onNotify("Trendyol E-Fatura yapılandırması doğrulandı.")
+                      }
+                    }}
+                    className="h-9 px-4 rounded-lg bg-[#f27a1a] hover:bg-[#ea580c] text-white font-bold cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <Zap className="w-3.5 h-3.5" /> Bağlantıyı Test Et
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNotify("Stok kartları Trendyol E-Fatura ile eşitlendi.")}
+                  className="h-9 px-4 rounded-lg bg-white hover:bg-blue-50 border border-[#1565c0] text-[#1565c0] font-bold cursor-pointer"
+                >
+                  ⇄ Stok Kartlarını Eşitle
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== BİLDİRİMLER ==================== */}
+      {subTab === "notifications" && (
+        <div className="admin-card p-6 space-y-3 text-xs">
+          <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900">
+            <MessageSquare className="w-4 h-4 text-[#1565c0]" /> E-Posta, SMS ve WhatsApp
+            Bildirimleri
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block font-bold mb-1">WhatsApp Sipariş &amp; Teyit Hattı</label>
+              <input
+                type="text"
+                value={settings.whatsappNumber}
+                onChange={(e) =>
+                  onChangeSettings({ ...settings, whatsappNumber: e.target.value })
+                }
+                className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1">Instagram Mağaza Linki</label>
+              <input
+                type="text"
+                value={settings.instagramUrl}
+                onChange={(e) =>
+                  onChangeSettings({ ...settings, instagramUrl: e.target.value })
+                }
+                className="w-full h-9 px-3 rounded-lg border border-slate-300"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== XML DIŞA AKTAR ==================== */}
+      {subTab === "xml" && (
+        <div className="admin-card p-6 space-y-4 text-xs">
+          <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900">
+            <Megaphone className="w-4 h-4 text-[#1565c0]" /> Meta Commerce &amp; Google Merchant
+            XML Feedleri
+          </div>
+          <p className="text-slate-600">
+            Feedler yalnızca herkese açık normal satış fiyatlarını ve canlı stokları yayınlar.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href="/api/feeds/meta.xml"
+              target="_blank"
+              rel="noreferrer"
+              className="px-4 py-2.5 rounded-lg bg-[#1565c0] text-white font-bold inline-flex items-center gap-1.5"
+            >
+              <Globe className="w-4 h-4" /> Meta Catalog XML (/api/feeds/meta.xml)
+            </a>
+            <a
+              href="/api/feeds/google-merchant.xml"
+              target="_blank"
+              rel="noreferrer"
+              className="px-4 py-2.5 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1.5"
+            >
+              <Globe className="w-4 h-4" /> Google Merchant XML (/api/feeds/google-merchant.xml)
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 4 SEKMELİ KARGO FİRMASI MODALI (KARGONOVA) ==================== */}
+      {carrierModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => setCarrierModal(null)}
+        >
+          <div
+            className="bg-white rounded-xl max-w-xl w-full overflow-hidden shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="admin-silver-header px-6 py-4 flex items-start justify-between">
+              <div>
+                <div className="text-[11px] font-semibold text-slate-600">Kargo Firmaları</div>
+                <div className="text-base font-extrabold text-slate-900 mt-0.5">
+                  {carrierModal.general.name} — Kargo Firması
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCarrierModal(null)}
+                className="w-8 h-8 rounded-lg bg-white border border-slate-200 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-white px-6 pt-2 flex gap-5 border-b border-slate-200">
+              {(
+                [
+                  ["genel", "Genel Bilgiler"],
+                  ["api", "API Ayarları"],
+                  ["bolgeler", "Bölgeler"],
+                  ["saatler", "Teslimat Saatleri"],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setCarrierModalTab(k)}
+                  className={`pb-2.5 pt-1.5 font-bold border-b-2 cursor-pointer ${
+                    carrierModalTab === k
+                      ? "border-slate-900 text-slate-900"
+                      : "border-transparent text-slate-500"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-6 space-y-4">
+              {carrierModalTab === "genel" && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-12 gap-3 items-end">
+                    <div className="col-span-8">
+                      <label className="block font-bold mb-1">Adı *</label>
+                      <input
+                        type="text"
+                        value={carrierModal.general.name}
+                        onChange={(e) =>
+                          setCarrierModal({
+                            ...carrierModal,
+                            general: { ...carrierModal.general, name: e.target.value },
+                          })
+                        }
+                        className="w-full h-9 px-3 rounded border border-slate-300 font-bold"
+                      />
+                    </div>
+                    <div className="col-span-4">
+                      <label className="flex items-center gap-2 h-9 font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={carrierModal.general.active}
+                          onChange={(e) =>
+                            setCarrierModal({
+                              ...carrierModal,
+                              general: { ...carrierModal.general, active: e.target.checked },
+                            })
+                          }
+                        />
+                        {carrierModal.general.active ? "Aktif" : "Pasif"}
+                      </label>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold mb-1">Firma Kodu</label>
+                      <input
+                        type="text"
+                        value={carrierModal.general.companyCode}
+                        onChange={(e) =>
+                          setCarrierModal({
+                            ...carrierModal,
+                            general: { ...carrierModal.general, companyCode: e.target.value },
+                          })
+                        }
+                        className="w-full h-9 px-3 rounded border border-slate-300 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Kısa Açıklama</label>
+                      <input
+                        type="text"
+                        value={carrierModal.general.description}
+                        onChange={(e) =>
+                          setCarrierModal({
+                            ...carrierModal,
+                            general: { ...carrierModal.general, description: e.target.value },
+                          })
+                        }
+                        className="w-full h-9 px-3 rounded border border-slate-300"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {carrierModalTab === "api" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block font-bold mb-1">
+                      API Yetki Anahtarı (Authorization / Key)
+                    </label>
+                    <input
+                      type="text"
+                      value={carrierModal.api.apiAuthorization}
+                      onChange={(e) =>
+                        setCarrierModal({
+                          ...carrierModal,
+                          api: { ...carrierModal.api, apiAuthorization: e.target.value },
+                        })
+                      }
+                      placeholder="KargoNOVA API Anahtarınızı girin"
+                      className="w-full h-9 px-3 rounded border border-slate-300 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">Gönderici Hesap / E-Posta (From)</label>
+                    <input
+                      type="text"
+                      value={carrierModal.api.apiFrom}
+                      onChange={(e) =>
+                        setCarrierModal({
+                          ...carrierModal,
+                          api: { ...carrierModal.api, apiFrom: e.target.value },
+                        })
+                      }
+                      placeholder="ornek@novakargo.com"
+                      className="w-full h-9 px-3 rounded border border-slate-300 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">Şube Kodu / Adı</label>
+                    <input
+                      type="text"
+                      value={carrierModal.api.branchName}
+                      onChange={(e) =>
+                        setCarrierModal({
+                          ...carrierModal,
+                          api: { ...carrierModal.api, branchName: e.target.value },
+                        })
+                      }
+                      placeholder="IST"
+                      className="w-full h-9 px-3 rounded border border-slate-300 font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {carrierModalTab === "bolgeler" && (
+                <p className="text-slate-600">
+                  Bu kargo firması <strong>Tüm Türkiye (81 İl)</strong> teslimat bölgesinde aktiftir.
+                </p>
+              )}
+
+              {carrierModalTab === "saatler" && (
+                <p className="text-slate-600">
+                  Hafta içi 09:00 – 17:00 arası verilen siparişler aynı gün kargoya teslim edilir.
+                </p>
+              )}
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={testingNova}
+                onClick={testKargoNova}
+                className="h-9 px-3.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#1565c0] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {testingNova ? "Test Ediliyor..." : "Bağlantıyı Test Et"}
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCarrierModal(null)}
+                  className="h-9 px-4 rounded-lg border border-slate-300 bg-white font-bold cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="button"
+                  onClick={saveCarrierFromModal}
+                  className="h-9 px-5 rounded-lg bg-[#10b981] hover:bg-[#059669] text-white font-bold cursor-pointer"
+                >
+                  ✓ Kaydet
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

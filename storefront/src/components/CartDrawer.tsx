@@ -1,0 +1,451 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  LockOpen,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import Image from "next/image";
+import {
+  DEFAULT_CAMPAIGN_CONFIG,
+  calculateCartPricing,
+  computeProtectedUnitDiscount,
+  simulateRemoveLine,
+} from "@/lib/campaign-engine";
+import { MOCK_PRODUCTS } from "@/data/products";
+import { formatTRY } from "@/lib/format";
+import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
+
+export function CartDrawer({ onToast }: { onToast: (msg: string) => void }) {
+  const open = useShopStore((s) => s.cartDrawerOpen);
+  const setOpen = useShopStore((s) => s.setCartDrawerOpen);
+  const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
+  const cart = useShopStore((s) => s.cart);
+  const selectedSizes = useShopStore((s) => s.selectedSizes);
+  const updateQuantity = useShopStore((s) => s.updateQuantity);
+  const removeItem = useShopStore((s) => s.removeItem);
+  const addToCart = useShopStore((s) => s.addToCart);
+
+  // Bölüm 21: Tam fiyatlı ürünü silme uyarısı state'i
+  const [pendingRemoveVariantId, setPendingRemoveVariantId] = useState<string | null>(
+    null
+  );
+
+  const cartItems = useMemo(() => hydrateCartItems(cart, MOCK_PRODUCTS), [cart]);
+  const pricing = useMemo(
+    () => calculateCartPricing(cartItems, DEFAULT_CAMPAIGN_CONFIG),
+    [cartItems]
+  );
+
+  const removePreview = useMemo(() => {
+    if (!pendingRemoveVariantId) return null;
+    return simulateRemoveLine(
+      cartItems,
+      pendingRemoveVariantId,
+      DEFAULT_CAMPAIGN_CONFIG
+    );
+  }, [cartItems, pendingRemoveVariantId]);
+
+  // Bölüm 20: Sepet içi çapraz satış önerileri (gerçek stok + seçili beden uyumlu)
+  const crossSellProducts = useMemo(() => {
+    const inCartIds = new Set(cart.map((c) => c.productId));
+    return MOCK_PRODUCTS.filter((p) => {
+      if (inCartIds.has(p.id)) return false;
+      const preview = computeProtectedUnitDiscount(p, DEFAULT_CAMPAIGN_CONFIG);
+      if (!preview.discountAllowed) return false;
+      const avail = p.variants.filter((v) => v.stock > 0);
+      if (avail.length === 0) return false;
+      if (selectedSizes.length > 0) {
+        return avail.some((v) => selectedSizes.includes(v.size));
+      }
+      return true;
+    })
+      .sort((a, b) => b.campaignDiscountPercentage - a.campaignDiscountPercentage)
+      .slice(0, 6);
+  }, [cart, selectedSizes]);
+
+  if (!open) return null;
+
+  const requestRemove = (variantId: string) => {
+    const impact = simulateRemoveLine(cartItems, variantId, DEFAULT_CAMPAIGN_CONFIG);
+    if (impact.willCloseCampaign) {
+      setPendingRemoveVariantId(variantId);
+      return;
+    }
+    removeItem(variantId);
+    if (impact.willSwitchUnlocker) {
+      onToast(
+        `Kampanya devam ediyor. Yeni sepet toplamın: ${formatTRY(impact.newTotalKurus)}`
+      );
+    }
+  };
+
+  const confirmRemove = () => {
+    if (!pendingRemoveVariantId) return;
+    removeItem(pendingRemoveVariantId);
+    setPendingRemoveVariantId(null);
+    onToast("Ürün sepetten çıkarıldı.");
+  };
+
+  const handleCrossSellAdd = (prodId: string) => {
+    const prod = MOCK_PRODUCTS.find((p) => p.id === prodId);
+    if (!prod) return;
+    const avail = prod.variants.filter((v) => v.stock > 0);
+    const chosen =
+      (selectedSizes.length > 0
+        ? avail.find((v) => selectedSizes.includes(v.size))
+        : null) || avail[0];
+    if (!chosen) return;
+    const res = addToCart(prod, chosen.id, MOCK_PRODUCTS);
+    if (res.ok) {
+      onToast(`${prod.title} (${chosen.size}) sepete eklendi.`);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-end md:items-stretch md:justify-end"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="bg-white w-full md:max-w-[460px] h-[90dvh] md:h-full rounded-t-3xl md:rounded-none flex flex-col shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Başlık */}
+        <div className="px-4 sm:px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="w-5 h-5 text-[#111111]" />
+            <h2 className="text-base font-extrabold text-[#111111]">
+              Sepetim ({pricing.totalQuantity} Ürün)
+            </h2>
+            {pricing.campaignActive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-[#15803D] text-[10.5px] font-extrabold">
+                <LockOpen className="w-3 h-3" />
+                İndirim Açık
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Sepeti Kapat"
+            className="w-8 h-8 rounded-lg hover:bg-[#F6F6F6] flex items-center justify-center text-[#111111]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* İçerik */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+          {pricing.lines.length === 0 ? (
+            <div className="py-16 text-center space-y-3">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F6F6F6] flex items-center justify-center text-[#71717A]">
+                <ShoppingBag className="w-6 h-6" />
+              </div>
+              <div className="text-sm font-extrabold text-[#111111]">Sepetin henüz boş</div>
+              <p className="text-xs text-[#71717A] max-w-xs mx-auto">
+                1.000 TL ve üzeri uygun bir ürün ekleyerek tüm fırsat ürünlerinde %70&apos;e
+                varan indirimlerin kilidini açabilirsin.
+              </p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="h-10 px-5 rounded-xl bg-[#111111] text-white text-xs font-extrabold"
+              >
+                ÜRÜNLERİ KEŞFET
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Ürün Satırları */}
+              <div className="space-y-3">
+                {pricing.lines.map((line) => (
+                  <div
+                    key={line.variantId}
+                    className="p-3 rounded-2xl border border-[#E5E7EB] bg-white flex gap-3"
+                  >
+                    <div className="relative w-16 h-22 aspect-[3/4] rounded-xl overflow-hidden bg-[#F6F6F6] shrink-0">
+                      <Image
+                        src={line.image}
+                        alt={line.title}
+                        fill
+                        sizes="70px"
+                        className="object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-xs font-bold text-[#111111] leading-snug line-clamp-2">
+                            {line.title}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => requestRemove(line.variantId)}
+                            aria-label="Ürünü Sil"
+                            className="text-[#71717A] hover:text-[#E11D48] p-0.5 shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#71717A]">
+                          <span>{line.color}</span>
+                          <span>•</span>
+                          <span className="font-bold text-[#111111]">Beden: {line.size}</span>
+                          {line.isUnlockerLine && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#111111] text-white text-[9.5px] font-extrabold">
+                              KAMPANYAYI BAŞLATAN
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Aynı üründen birden fazla adet varsa normal + indirimli kırılımı (Bölüm 20) */}
+                        {line.isUnlockerLine && line.discountedQty > 0 && (
+                          <div className="mt-1.5 text-[10.5px] bg-[#F6F6F6] rounded-lg px-2 py-1 text-[#111111] space-y-0.5 tabular-nums">
+                            <div>
+                              1 adet normal fiyat: <strong>{formatTRY(line.regularUnitPriceKurus)}</strong>
+                            </div>
+                            <div className="text-[#15803D]">
+                              {line.discountedQty} adet indirimli:{" "}
+                              <strong>
+                                {formatTRY(line.discountedQty * line.discountedUnitPriceKurus)}
+                              </strong>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-2">
+                        {/* Adet Kontrolü */}
+                        <div className="inline-flex items-center rounded-lg border border-[#E5E7EB] bg-[#F6F6F6]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (line.quantity === 1) requestRemove(line.variantId);
+                              else updateQuantity(line.variantId, -1, MOCK_PRODUCTS);
+                            }}
+                            aria-label="Adet Azalt"
+                            className="w-7 h-7 flex items-center justify-center text-[#111111] hover:bg-white rounded-l-lg"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="w-7 text-center text-xs font-extrabold tabular-nums">
+                            {line.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(line.variantId, 1, MOCK_PRODUCTS)}
+                            aria-label="Adet Artır"
+                            className="w-7 h-7 flex items-center justify-center text-[#111111] hover:bg-white rounded-r-lg"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Satır Fiyatı */}
+                        <div className="text-right tabular-nums">
+                          {line.lineSavingsKurus > 0 && (
+                            <div className="text-[10.5px] text-[#71717A] line-through leading-none">
+                              {formatTRY(line.lineRegularTotalKurus)}
+                            </div>
+                          )}
+                          <div
+                            className={`text-sm font-extrabold ${
+                              line.lineSavingsKurus > 0 ? "text-[#15803D]" : "text-[#111111]"
+                            }`}
+                          >
+                            {formatTRY(line.lineFinalTotalKurus)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Bölüm 20: Sepet İçi Çapraz Satış */}
+              {pricing.campaignActive && crossSellProducts.length > 0 && (
+                <div className="pt-2 border-t border-[#E5E7EB] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#111111]">
+                      İNDİRİMLERİN AÇIKKEN BUNLARI KAÇIRMA!
+                    </h3>
+                  </div>
+                  <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                    {crossSellProducts.map((p) => {
+                      const prev = computeProtectedUnitDiscount(p, DEFAULT_CAMPAIGN_CONFIG);
+                      return (
+                        <div
+                          key={p.id}
+                          className="w-[132px] shrink-0 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] overflow-hidden flex flex-col justify-between"
+                        >
+                          <div className="relative aspect-[3/4] bg-white">
+                            <Image
+                              src={p.images[0]}
+                              alt={p.title}
+                              fill
+                              sizes="132px"
+                              className="object-cover"
+                            />
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[9.5px] font-extrabold">
+                              -%{prev.effectiveDiscountPct}
+                            </span>
+                          </div>
+                          <div className="p-2 space-y-1.5 bg-white">
+                            <div className="text-[11px] font-bold text-[#111111] line-clamp-1">
+                              {p.title}
+                            </div>
+                            <div className="flex items-baseline gap-1 tabular-nums">
+                              <span className="text-[10px] text-[#71717A] line-through">
+                                {formatTRY(prev.regularPriceKurus)}
+                              </span>
+                              <span className="text-xs font-extrabold text-[#15803D]">
+                                {formatTRY(prev.discountedUnitPriceKurus)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCrossSellAdd(p.id)}
+                              className="w-full h-7 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold"
+                            >
+                              + SEPETE EKLE
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Alt Özet & CTA */}
+        {pricing.lines.length > 0 && (
+          <div className="border-t border-[#E5E7EB] bg-white p-4 sm:p-5 pb-safe space-y-3">
+            {pricing.totalSavingsKurus > 0 && (
+              <div className="rounded-xl bg-[#F0FDF4] border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between text-[#15803D]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+                  <Sparkles className="w-4 h-4" />
+                  BU ALIŞVERİŞTE KAZANCIN
+                </span>
+                <span className="text-sm font-extrabold tabular-nums">
+                  {formatTRY(pricing.totalSavingsKurus)}
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-1.5 text-xs tabular-nums">
+              <div className="flex justify-between text-[#71717A]">
+                <span>Ürünlerin normal toplamı</span>
+                <span>{formatTRY(pricing.regularSubtotalKurus)}</span>
+              </div>
+              {pricing.totalSavingsKurus > 0 && (
+                <div className="flex justify-between text-[#15803D] font-bold">
+                  <span>Kampanya indirimi</span>
+                  <span>-{formatTRY(pricing.totalSavingsKurus)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-[#71717A]">
+                <span>Kargo ücreti</span>
+                <span className={pricing.shippingFeeKurus === 0 ? "text-[#15803D] font-bold" : ""}>
+                  {pricing.shippingFeeKurus === 0
+                    ? "ÜCRETSİZ"
+                    : formatTRY(pricing.shippingFeeKurus)}
+                </span>
+              </div>
+              <div className="flex justify-between text-base font-extrabold text-[#111111] pt-2 border-t border-[#E5E7EB]">
+                <span>Ödenecek toplam</span>
+                <span>{formatTRY(pricing.finalSubtotalKurus + pricing.shippingFeeKurus)}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="h-11 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] hover:bg-neutral-200 text-[#111111] text-xs font-extrabold transition"
+              >
+                ALIŞVERİŞE DEVAM ET
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setCheckoutOpen(true);
+                }}
+                className="h-11 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs font-extrabold transition"
+              >
+                SİPARİŞİ TAMAMLA
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bölüm 21: İndirimlerin Kapanacak Uyarı Modalı */}
+      {pendingRemoveVariantId && removePreview && (
+        <div
+          className="fixed inset-0 z-[65] bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setPendingRemoveVariantId(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl border border-[#E5E7EB]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-11 h-11 rounded-xl bg-amber-50 border border-amber-200 text-[#B45309] flex items-center justify-center">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-[#111111]">
+                İNDİRİMLERİN KAPANACAK
+              </h3>
+              <p className="text-xs text-[#71717A] mt-1 leading-relaxed">
+                Bu ürünü çıkardığında diğer ürünlerin kampanya fiyatları normal fiyatlarına
+                dönecek.
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#F6F6F6] border border-[#E5E7EB] p-3 text-xs space-y-1 tabular-nums">
+              <div className="flex justify-between">
+                <span className="text-[#71717A]">Mevcut toplam:</span>
+                <strong className="text-[#15803D]">
+                  {formatTRY(removePreview.currentTotalKurus)}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#71717A]">Yeni toplam:</span>
+                <strong className="text-[#111111]">
+                  {formatTRY(removePreview.newTotalKurus)}
+                </strong>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingRemoveVariantId(null)}
+                className="h-10 rounded-xl bg-[#111111] text-white text-xs font-extrabold"
+              >
+                ÜRÜNÜ SEPETTE TUT
+              </button>
+              <button
+                type="button"
+                onClick={confirmRemove}
+                className="h-10 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F6F6F6] text-[#111111] text-xs font-bold"
+              >
+                YİNE DE ÇIKAR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
