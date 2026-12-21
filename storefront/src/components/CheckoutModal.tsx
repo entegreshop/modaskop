@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -90,6 +90,38 @@ export function CheckoutModal() {
   const codFee = isCod ? DEFAULT_CAMPAIGN_CONFIG.codFeeKurus : 0;
   const grandTotalKurus = pricing.finalSubtotalKurus + pricing.shippingFeeKurus + codFee;
 
+  const paymentTrackedRef = useRef(false);
+
+  useEffect(() => {
+    if (open && !lastOrderNumber) {
+      paymentTrackedRef.current = false;
+      trackModaskopEvent({
+        eventName: "InitiateCheckout",
+        contentIds: cart.map((c) => c.productId),
+        contentType: "product",
+        valueKurus: grandTotalKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (open && !lastOrderNumber && selectedPayment && !paymentTrackedRef.current) {
+      paymentTrackedRef.current = true;
+      trackModaskopEvent({
+        eventName: "AddPaymentInfo",
+        contentIds: cart.map((c) => c.productId),
+        contentType: "product",
+        valueKurus: grandTotalKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, selectedPayment]);
+
   if (!open) return null;
 
   const onSubmit = async (values: CheckoutFormValues) => {
@@ -129,7 +161,7 @@ export function CheckoutModal() {
 
       const createdOrder = data.order;
       trackModaskopEvent({
-        eventName: pricing.campaignActive ? "CampaignPurchase" : "Purchase",
+        eventName: "Purchase",
         eventId: `purchase_${createdOrder?.id || idempotencyKey}`,
         contentIds: cart.map((c) => c.productId),
         contentType: "product",
@@ -156,11 +188,11 @@ export function CheckoutModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[1px] flex items-end md:items-center justify-center p-0 md:p-4"
+      className="fixed inset-0 z-[60] bg-white md:bg-black/60 md:backdrop-blur-[1px] flex items-stretch md:items-center justify-center p-0 md:p-4"
       onClick={handleClose}
     >
       <div
-        className="bg-white w-full md:max-w-3xl max-h-[94dvh] rounded-t-3xl md:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="bg-white w-full h-[100dvh] md:h-auto md:max-w-3xl md:max-h-[94dvh] rounded-none md:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Başlık */}

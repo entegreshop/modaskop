@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   LockOpen,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/campaign-engine";
 import { MOCK_PRODUCTS } from "@/data/products";
 import { formatTRY } from "@/lib/format";
+import { trackModaskopEvent } from "@/lib/analytics";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
 export function CartDrawer({ onToast }: { onToast: (msg: string) => void }) {
@@ -70,6 +71,20 @@ export function CartDrawer({ onToast }: { onToast: (msg: string) => void }) {
       .slice(0, 6);
   }, [cart, selectedSizes]);
 
+  useEffect(() => {
+    if (open) {
+      trackModaskopEvent({
+        eventName: "ViewCart",
+        contentIds: cart.map((c) => c.productId),
+        contentType: "product",
+        valueKurus: pricing.finalSubtotalKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   if (!open) return null;
 
   const requestRemove = (variantId: string) => {
@@ -110,11 +125,11 @@ export function CartDrawer({ onToast }: { onToast: (msg: string) => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-end md:items-stretch md:justify-end"
+      className="fixed inset-0 z-50 bg-white md:bg-black/55 md:backdrop-blur-[1px] flex items-stretch md:justify-end"
       onClick={() => setOpen(false)}
     >
       <div
-        className="bg-white w-full md:max-w-[460px] h-[90dvh] md:h-full rounded-t-3xl md:rounded-none flex flex-col shadow-2xl overflow-hidden"
+        className="bg-white w-full md:max-w-[460px] h-[100dvh] rounded-none flex flex-col shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Başlık */}

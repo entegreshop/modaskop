@@ -43,12 +43,29 @@ export async function POST(req: NextRequest) {
       writeDb(db)
     }
 
-    // Optional live Meta CAPI forwarding (only when env credentials exist)
-    const pixelId = process.env.META_PIXEL_ID || db.settings.integrations.metaPixelId
-    const accessToken = process.env.META_CAPI_ACCESS_TOKEN
+    // Live Meta CAPI forwarding (reads from Admin Panel settings first, env as fallback)
+    const integ = db.settings.integrations
+    const pixelId = (integ.metaPixelId || process.env.META_PIXEL_ID || "").trim()
+    const accessToken = (integ.metaCapiToken || process.env.META_CAPI_ACCESS_TOKEN || "").trim()
+    const testEventCode = (integ.metaTestEventCode || process.env.META_TEST_EVENT_CODE || "").trim()
+    const pixelAllowed = integ.metaPixelEnabled !== false
     let forwardedToMeta = false
+    let metaError: string | undefined
 
-    if (pixelId && accessToken && db.settings.integrations.metaCapiEnabled) {
+    if (pixelAllowed && pixelId && accessToken && integ.metaCapiEnabled) {
+      const forwardedFor = req.headers.get("x-forwarded-for") || ""
+      const clientIp =
+        forwardedFor.split(",")[0]?.trim() || req.headers.get("x-real-ip") || undefined
+      const clientUa = req.headers.get("user-agent") || undefined
+      const fbp = req.cookies.get("_fbp")?.value
+      const fbc = req.cookies.get("_fbc")?.value
+
+      const userData: Record<string, string> = {}
+      if (clientIp) userData.client_ip_address = clientIp
+      if (clientUa) userData.client_user_agent = clientUa
+      if (fbp) userData.fbp = fbp
+      if (fbc) userData.fbc = fbc
+
       const payload = {
         data: [
           {
@@ -57,18 +74,19 @@ export async function POST(req: NextRequest) {
             event_id: body.eventId,
             action_source: "website",
             event_source_url: body.sourceUrl || "https://modaskop.com",
+            user_data: userData,
             custom_data: {
               currency: "TRY",
               ...(body.valueKurus !== undefined
                 ? { value: Number((body.valueKurus / 100).toFixed(2)) }
                 : {}),
-              ...(body.productId ? { content_ids: [body.productId] } : {}),
+              ...(body.productId
+                ? { content_ids: [body.productId], content_type: "product" }
+                : {}),
             },
           },
         ],
-        ...(process.env.META_TEST_EVENT_CODE
-          ? { test_event_code: process.env.META_TEST_EVENT_CODE }
-          : {}),
+        ...(testEventCode ? { test_event_code: testEventCode } : {}),
       }
 
       const metaRes = await fetch(
@@ -81,10 +99,13 @@ export async function POST(req: NextRequest) {
       ).catch(() => null)
 
       forwardedToMeta = Boolean(metaRes && metaRes.ok)
+      if (metaRes && !metaRes.ok) {
+        metaError = `Meta HTTP ${metaRes.status}`
+      }
     }
 
     return NextResponse.json(
-      { ok: true, deduplicated: alreadyRecorded, forwardedToMeta },
+      { ok: true, deduplicated: alreadyRecorded, forwardedToMeta, ...(metaError ? { metaError } : {}) },
       { headers: { "Cache-Control": "no-store" } }
     )
   } catch {

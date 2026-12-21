@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { readDb } from "@/lib/server-db";
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "MODASKOP | Kadın Giyim ve Son Beden Fırsatları",
   description:
@@ -49,6 +51,20 @@ export default function RootLayout({
   const yandexCode = extractMetaContent(integ?.yandexVerificationCode);
   const bingCode = extractMetaContent(integ?.bingVerificationCode);
   const pinterestCode = extractMetaContent(integ?.pinterestVerificationCode);
+
+  const metaPixelId =
+    integ?.metaPixelEnabled !== false
+      ? String(integ?.metaPixelId || process.env.META_PIXEL_ID || "")
+          .replace(/[^\d]/g, "")
+          .trim()
+      : "";
+  const ga4Id =
+    integ?.ga4Enabled !== false ? String(integ?.ga4MeasurementId || "").trim() : "";
+  const googleAdsId =
+    integ?.googleAdsEnabled !== false ? String(integ?.googleAdsConversionId || "").trim() : "";
+  const gtmId = integ?.gtmEnabled !== false ? String(integ?.gtmId || "").trim() : "";
+  const gtagPrimaryId = ga4Id || googleAdsId;
+
   return (
     <html lang="tr">
       <head>
@@ -73,8 +89,59 @@ export default function RootLayout({
         {seEnabled && pinterestCode && (
           <meta name="p:domain_verify" content={pinterestCode} />
         )}
+
+        {/* Meta Pixel (Browser-Side fbevents.js — PageView dispatched with shared eventID for CAPI deduplication) */}
+        {metaPixelId && (
+          <script
+            id="modaskop-meta-pixel"
+            dangerouslySetInnerHTML={{
+              __html: `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${metaPixelId}');`,
+            }}
+          />
+        )}
+
+        {/* Google Tag Manager */}
+        {gtmId && (
+          <script
+            id="modaskop-gtm"
+            dangerouslySetInnerHTML={{
+              __html: `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',${JSON.stringify(gtmId)});`,
+            }}
+          />
+        )}
+
+        {/* GA4 / Google Ads gtag.js */}
+        {gtagPrimaryId && (
+          <>
+            <script
+              async
+              src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gtagPrimaryId)}`}
+            />
+            <script
+              id="modaskop-gtag"
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());${
+                  ga4Id ? `gtag('config',${JSON.stringify(ga4Id)});` : ""
+                }${googleAdsId ? `gtag('config',${JSON.stringify(googleAdsId)});` : ""}`,
+              }}
+            />
+          </>
+        )}
       </head>
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {metaPixelId && (
+          <noscript>
+            <img
+              height="1"
+              width="1"
+              style={{ display: "none" }}
+              alt=""
+              src={`https://www.facebook.com/tr?id=${metaPixelId}&ev=PageView&noscript=1`}
+            />
+          </noscript>
+        )}
+        {children}
+      </body>
     </html>
   );
 }

@@ -32,11 +32,84 @@ import {
 import { trackModaskopEvent } from "@/lib/analytics";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
-export function ModaskopStorefront() {
+export function ModaskopStorefront({
+  initialView = "catalog",
+}: {
+  initialView?: "catalog" | "cart" | "checkout" | "thank-you";
+} = {}) {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [liveProducts, setLiveProducts] = useState<StoreProduct[]>(MOCK_PRODUCTS);
   const [liveCampaign, setLiveCampaign] = useState<CampaignConfig>(DEFAULT_CAMPAIGN_CONFIG);
+
+  const setCartDrawerOpen = useShopStore((s) => s.setCartDrawerOpen);
+  const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
+  const setQuickViewProductId = useShopStore((s) => s.setQuickViewProductId);
+  const setLastOrderNumber = useShopStore((s) => s.setLastOrderNumber);
+  const cartDrawerOpen = useShopStore((s) => s.cartDrawerOpen);
+  const checkoutOpen = useShopStore((s) => s.checkoutOpen);
+  const quickViewProductId = useShopStore((s) => s.quickViewProductId);
+  const lastOrderNumber = useShopStore((s) => s.lastOrderNumber);
+
+  useEffect(() => {
+    if (initialView === "cart") {
+      setCartDrawerOpen(true);
+    } else if (initialView === "checkout") {
+      setCheckoutOpen(true);
+    } else if (initialView === "thank-you") {
+      const sp = new URLSearchParams(window.location.search);
+      const ord = sp.get("order");
+      if (ord) setLastOrderNumber(ord);
+      setCheckoutOpen(true);
+    }
+  }, [initialView, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
+
+  // Real URL synchronization (/urun/[slug], /sepet, /odeme, /tesekkurler, /)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let targetPath = "/";
+    if (checkoutOpen) {
+      targetPath = lastOrderNumber
+        ? `/tesekkurler?order=${encodeURIComponent(lastOrderNumber)}`
+        : "/odeme";
+    } else if (cartDrawerOpen) {
+      targetPath = "/sepet";
+    } else if (quickViewProductId) {
+      const prod = liveProducts.find((p) => p.id === quickViewProductId);
+      if (prod?.slug) targetPath = `/urun/${prod.slug}`;
+    }
+    const current = window.location.pathname + window.location.search;
+    if (current !== targetPath) {
+      window.history.pushState({ modaskopView: targetPath }, "", targetPath);
+    }
+  }, [checkoutOpen, cartDrawerOpen, quickViewProductId, lastOrderNumber, liveProducts]);
+
+  // Browser back button support
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname;
+      if (p === "/" || p === "") {
+        setQuickViewProductId(null);
+        setCartDrawerOpen(false);
+        setCheckoutOpen(false);
+        setLastOrderNumber(null);
+      } else if (p === "/sepet") {
+        setQuickViewProductId(null);
+        setCheckoutOpen(false);
+        setCartDrawerOpen(true);
+      } else if (p === "/odeme") {
+        setQuickViewProductId(null);
+        setCartDrawerOpen(false);
+        setCheckoutOpen(true);
+      } else if (p === "/tesekkurler") {
+        setQuickViewProductId(null);
+        setCartDrawerOpen(false);
+        setCheckoutOpen(true);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [setQuickViewProductId, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
 
   useEffect(() => {
     let mounted = true;
@@ -54,6 +127,11 @@ export function ModaskopStorefront() {
       .catch(() => {
         // Fallback to initial seeded catalog
       });
+
+    trackModaskopEvent({
+      eventName: "PageView",
+      campaignId: DEFAULT_CAMPAIGN_CONFIG.id,
+    });
 
     trackModaskopEvent({
       eventName: "CampaignViewed",

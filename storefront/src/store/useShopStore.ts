@@ -8,6 +8,7 @@ import {
   StoreProduct,
   calculateCartPricing,
 } from "@/lib/campaign-engine";
+import { trackModaskopEvent } from "@/lib/analytics";
 
 export interface StoredCartItem {
   variantId: string;
@@ -138,6 +139,16 @@ export const useShopStore = create<ShopState>()(
         set({
           cart: nextCart,
           showUnlockCelebration: unlockedNow ? true : get().showUnlockCelebration,
+        });
+
+        trackModaskopEvent({
+          eventName: "AddToCart",
+          contentIds: [product.id],
+          contentType: "product",
+          valueKurus: product.regularPriceKurus,
+          numItems: 1,
+          size: variant.size,
+          campaignStatus: afterPricing.campaignActive ? "unlocked" : "locked",
         });
 
         return { ok: true, unlockedNow };

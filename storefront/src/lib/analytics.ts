@@ -18,6 +18,7 @@ declare global {
 export type ModaskopEventName =
   | "PageView"
   | "ViewContent"
+  | "ViewCart"
   | "Search"
   | "AddToCart"
   | "RemoveFromCart"
@@ -99,7 +100,9 @@ export function trackModaskopEvent(params: TrackEventParams): string | null {
   // 2. GA4 / GTM dataLayer
   window.dataLayer = window.dataLayer || []
   const ga4NameMap: Partial<Record<ModaskopEventName, string>> = {
+    PageView: "page_view",
     ViewContent: "view_item",
+    ViewCart: "view_cart",
     AddToCart: "add_to_cart",
     RemoveFromCart: "remove_from_cart",
     InitiateCheckout: "begin_checkout",

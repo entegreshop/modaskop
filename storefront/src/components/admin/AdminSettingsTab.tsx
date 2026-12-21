@@ -905,6 +905,8 @@ export function AdminSettingsTab({
                     },
                   ].map((item) => {
                     const val = (integ[item.field] as string) || ""
+                    const m = /content\s*=\s*["']([^"']+)["']/i.exec(val)
+                    const cleanVal = m ? m[1].trim() : val.trim()
                     return (
                       <div key={item.field} className="space-y-1">
                         <label className="block font-bold text-slate-800">{item.label}</label>
@@ -917,7 +919,7 @@ export function AdminSettingsTab({
                         />
                         <div className="text-[11px] font-mono text-slate-400">
                           &lt;meta name=&quot;{item.metaName}&quot; content=&quot;
-                          <strong className="text-slate-700">{val || "DOĞRULAMA KODU"}</strong>
+                          <strong className="text-slate-700">{cleanVal || "DOĞRULAMA KODU"}</strong>
                           &quot; /&gt;
                         </div>
                       </div>

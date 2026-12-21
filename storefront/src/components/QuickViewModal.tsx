@@ -21,6 +21,7 @@ import {
 } from "@/lib/campaign-engine";
 import { MOCK_PRODUCTS } from "@/data/products";
 import { formatTRY } from "@/lib/format";
+import { trackModaskopEvent } from "@/lib/analytics";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
 export function QuickViewModal({ onToast }: { onToast: (msg: string) => void }) {
@@ -42,6 +43,12 @@ export function QuickViewModal({ onToast }: { onToast: (msg: string) => void }) 
       setShowSizeGuide(false);
       const firstAvail = product.variants.find((v) => v.stock > 0) || product.variants[0];
       setSelectedVariantId(firstAvail?.id || "");
+      trackModaskopEvent({
+        eventName: "ViewContent",
+        contentIds: [product.id],
+        contentType: "product",
+        valueKurus: product.regularPriceKurus,
+      });
     }
   }, [product]);
 
@@ -76,11 +83,11 @@ export function QuickViewModal({ onToast }: { onToast: (msg: string) => void }) 
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-end md:items-center justify-center p-0 md:p-5"
+      className="fixed inset-0 z-50 bg-white md:bg-black/60 md:backdrop-blur-[1px] flex items-stretch md:items-center justify-center p-0 md:p-5"
       onClick={() => setQuickViewProductId(null)}
     >
       <div
-        className="bg-white w-full md:max-w-4xl rounded-t-3xl md:rounded-2xl max-h-[92dvh] flex flex-col md:grid md:grid-cols-12 overflow-hidden shadow-2xl relative"
+        className="bg-white w-full h-[100dvh] md:h-auto md:max-w-4xl rounded-none md:rounded-2xl md:max-h-[92dvh] flex flex-col md:grid md:grid-cols-12 overflow-y-auto md:overflow-hidden shadow-2xl relative"
         onClick={(e) => e.stopPropagation()}
       >
         <button
