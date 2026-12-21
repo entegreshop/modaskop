@@ -9,5 +9,9 @@ dist/
 .DS_Store
 storefront/data/modaskop-db.json
 storefront/data/modaskop-db.json.tmp
+storefront/data/admin-auth.json
+storefront/data/admin-auth.json.tmp
+storefront/data/admin-sessions.json
+storefront/data/admin-sessions.json.tmp
 storefront/data/uploads/*
 !storefront/data/uploads/.gitkeep

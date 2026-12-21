@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import crypto from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
+import { getAdminSessionFromRequest } from "@/lib/admin-auth"
 
 export const dynamic = "force-dynamic"
 
@@ -42,6 +43,9 @@ function resolveFileInfo(file: File): { kind: "image" | "video"; ext: string } |
 }
 
 export async function POST(req: NextRequest) {
+  if (!getAdminSessionFromRequest(req)) {
+    return NextResponse.json({ error: "Yetkisiz erişim." }, { status: 401 })
+  }
   try {
     const formData = await req.formData()
     const entries = formData.getAll("files")

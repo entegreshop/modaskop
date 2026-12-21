@@ -8,8 +8,13 @@ import {
   Bell,
   Calculator,
   CheckCircle2,
+  CreditCard,
+  Eye,
+  EyeOff,
   Flame,
   Home,
+  KeyRound,
+  LogOut,
   Package,
   Palette,
   Percent,
@@ -60,6 +65,27 @@ interface BulkPreviewRow {
 }
 
 export function ModaskopAdminApp() {
+  const [authChecked, setAuthChecked] = useState(false)
+  const [authenticated, setAuthenticated] = useState(false)
+  const [adminName, setAdminName] = useState("MODASKOP Yönetici")
+  const [adminEmail, setAdminEmail] = useState("modaskop@gmail.com")
+  const [loginEmail, setLoginEmail] = useState("modaskop@gmail.com")
+  const [loginPassword, setLoginPassword] = useState("")
+  const [loginShowPass, setLoginShowPass] = useState(false)
+  const [loginError, setLoginError] = useState<string | null>(null)
+  const [loginBusy, setLoginBusy] = useState(false)
+
+  const [showPassModal, setShowPassModal] = useState(false)
+  const [passForm, setPassForm] = useState({
+    newName: "",
+    newEmail: "",
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  })
+  const [passError, setPassError] = useState<string | null>(null)
+  const [passBusy, setPassBusy] = useState(false)
+
   const [tab, setTab] = useState<AdminTab>("dashboard")
   const [state, setState] = useState<ModaskopDbState | null>(null)
   const [loading, setLoading] = useState(true)
@@ -101,6 +127,10 @@ export function ModaskopAdminApp() {
     if (!silent) setLoading(true)
     try {
       const res = await fetch("/api/admin/state", { cache: "no-store" })
+      if (res.status === 401) {
+        setAuthenticated(false)
+        return
+      }
       const data = (await res.json()) as ModaskopDbState
       setState(data)
     } catch {
@@ -111,8 +141,141 @@ export function ModaskopAdminApp() {
   }, [])
 
   useEffect(() => {
-    loadState()
+    let active = true
+    ;(async () => {
+      try {
+        const res = await fetch("/api/admin/auth", { cache: "no-store" })
+        const data = await res.json()
+        if (!active) return
+        if (data.authenticated) {
+          setAuthenticated(true)
+          if (data.name) setAdminName(data.name)
+          if (data.email) {
+            setAdminEmail(data.email)
+            setLoginEmail(data.email)
+          }
+          await loadState()
+        } else {
+          setAuthenticated(false)
+          setLoading(false)
+        }
+      } catch {
+        if (active) {
+          setAuthenticated(false)
+          setLoading(false)
+        }
+      } finally {
+        if (active) setAuthChecked(true)
+      }
+    })()
+    return () => {
+      active = false
+    }
   }, [loadState])
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (loginBusy) return
+    setLoginError(null)
+    setLoginBusy(true)
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "login",
+          email: loginEmail.trim(),
+          password: loginPassword,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        setLoginError(data.error || "E-posta veya şifre hatalı.")
+        return
+      }
+      setAuthenticated(true)
+      if (data.name) setAdminName(data.name)
+      setAdminEmail(data.email || loginEmail.trim())
+      setLoginPassword("")
+      await loadState()
+    } catch {
+      setLoginError("Bağlantı hatası. Lütfen tekrar deneyin.")
+    } finally {
+      setLoginBusy(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    await fetch("/api/admin/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    })
+    setAuthenticated(false)
+    setState(null)
+    setUserOpen(false)
+  }
+
+  const openPasswordModal = () => {
+    setUserOpen(false)
+    setPassError(null)
+    setPassForm({
+      newName: adminName,
+      newEmail: adminEmail,
+      currentPassword: "",
+      newPassword: "",
+      confirmPassword: "",
+    })
+    setShowPassModal(true)
+  }
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (passBusy) return
+    setPassError(null)
+    if (!passForm.currentPassword) {
+      setPassError("Mevcut şifrenizi girin.")
+      return
+    }
+    if (passForm.newPassword.trim().length < 4) {
+      setPassError("Yeni şifre en az 4 karakter olmalıdır.")
+      return
+    }
+    if (passForm.newPassword !== passForm.confirmPassword) {
+      setPassError("Yeni şifre ve tekrar şifre eşleşmiyor.")
+      return
+    }
+    setPassBusy(true)
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "change_password",
+          currentPassword: passForm.currentPassword,
+          newPassword: passForm.newPassword,
+          newEmail: passForm.newEmail.trim(),
+          newName: passForm.newName.trim(),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        setPassError(data.error || "Şifre güncellenemedi.")
+        return
+      }
+      if (data.name) setAdminName(data.name)
+      if (data.email) {
+        setAdminEmail(data.email)
+        setLoginEmail(data.email)
+      }
+      setShowPassModal(false)
+      notify("Yönetici giriş bilgileri ve şifre güncellendi.")
+    } catch {
+      setPassError("Bağlantı hatası oluştu.")
+    } finally {
+      setPassBusy(false)
+    }
+  }
 
   const saveAllSettingsAndCampaign = async () => {
     if (!state || savingAll) return
@@ -306,6 +469,103 @@ export function ModaskopAdminApp() {
     return Math.ceil(base / divisor)
   }, [calcInputs])
 
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#f4f6f9] flex items-center justify-center text-sm font-semibold text-slate-700">
+        MODASKOP Yönetim Paneli kontrol ediliyor...
+      </div>
+    )
+  }
+
+  if (!authenticated) {
+    return (
+      <div
+        className="min-h-screen flex items-center justify-center p-4"
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(-45deg, #f8fafc, #f8fafc 18px, #f1f5f9 18px, #f1f5f9 36px)",
+        }}
+      >
+        <div className="w-full max-w-[400px] bg-white rounded-2xl border border-slate-200/80 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.18)] p-8">
+          <div className="flex flex-col items-center text-center">
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-10 h-10 rounded-xl bg-[#0f172a] text-white font-black text-lg flex items-center justify-center shadow-sm">
+                M
+              </div>
+              <span className="text-2xl font-black tracking-tight text-slate-900">
+                MODASKOP
+              </span>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80 text-[11px] font-bold text-slate-600 mb-6">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              MODASKOP v5.2.1 Yönetim Paneli
+            </div>
+
+            <h1 className="text-lg font-extrabold text-slate-900">
+              MODASKOP&apos;a Hoş Geldiniz
+            </h1>
+            <p className="text-xs text-slate-500 mt-1 mb-6">
+              MODASKOP yönetim paneline erişmek için oturum açın
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-3.5">
+            <div>
+              <input
+                type="email"
+                required
+                autoComplete="username"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="modaskop@gmail.com"
+                className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+              />
+            </div>
+
+            <div className="relative">
+              <input
+                type={loginShowPass ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Şifre"
+                className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-slate-300 bg-slate-50/70 focus:bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+              />
+              <button
+                type="button"
+                onClick={() => setLoginShowPass((v) => !v)}
+                aria-label="Şifreyi göster"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                {loginShowPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {loginError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold text-center">
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loginBusy}
+              className="w-full h-11 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] disabled:opacity-60 text-white text-sm font-bold transition shadow-sm cursor-pointer"
+            >
+              {loginBusy ? "Giriş yapılıyor..." : "E-posta ile Devam Et"}
+            </button>
+          </form>
+
+          <div className="mt-5 text-center text-[11px] text-slate-400">
+            Şifrenizi panel içindeki <strong>Hesap Bilgilerim → Şifre Değiştir</strong> alanından güncelleyebilirsiniz.
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (loading || !state) {
     return (
       <div className="min-h-screen bg-[#f1f3f6] flex items-center justify-center text-sm font-semibold text-slate-700">
@@ -498,10 +758,11 @@ export function ModaskopAdminApp() {
                 <User className="w-5 h-5" />
               </button>
               {userOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-xl bg-white border border-slate-200 shadow-xl overflow-hidden z-50 text-xs">
+                <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white border border-slate-200 shadow-xl overflow-hidden z-50 text-xs">
                   <div className="bg-[#f1f5f9] px-4 py-3 border-b border-slate-200">
                     <div className="font-extrabold text-[#1565c0]">Hesap Bilgilerim</div>
-                    <div className="font-bold text-slate-700 mt-0.5">MODASKOP Yönetici</div>
+                    <div className="font-extrabold text-slate-900 mt-0.5 truncate">{adminName}</div>
+                    <div className="text-[11px] text-slate-500 truncate">{adminEmail}</div>
                   </div>
                   <button
                     type="button"
@@ -509,9 +770,37 @@ export function ModaskopAdminApp() {
                       setUserOpen(false)
                       setTab("settings")
                     }}
-                    className="w-full px-4 py-3 text-left font-semibold hover:bg-slate-50 cursor-pointer"
+                    className="w-full px-4 py-3 text-left font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
                   >
-                    Mağaza Ayarları
+                    <Settings className="w-4 h-4 text-slate-500" />
+                    Ayarlar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openPasswordModal}
+                    className="w-full px-4 py-3 text-left font-semibold text-slate-700 hover:bg-slate-50 border-t border-slate-100 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4 text-slate-500" />
+                    Şifre Değiştir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserOpen(false)
+                      notify("Lisans: MODASKOP v5.2.1 · Aktif (modaskop.com)")
+                    }}
+                    className="w-full px-4 py-3 text-left font-semibold text-slate-700 hover:bg-slate-50 border-t border-slate-100 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4 text-slate-500" />
+                    Lisans Bilgileri
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full px-4 py-3 text-left font-bold text-rose-600 hover:bg-rose-50 border-t border-slate-100 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Çıkış Yap
                   </button>
                 </div>
               )}
@@ -594,10 +883,30 @@ export function ModaskopAdminApp() {
         )}
 
         {tab === "settings" && (
-          <AdminSettingsTab
-            settings={state.settings}
-            onChangeSettings={(next) => setState({ ...state, settings: next })}
-          />
+          <div className="space-y-4">
+            <div className="admin-card px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-extrabold text-slate-900">
+                  Yönetici Hesabı &amp; Giriş Güvenliği
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Aktif yönetici e-postası: <strong className="text-slate-800">{adminEmail}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={openPasswordModal}
+                className="h-9 px-4 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                E-posta / Şifre Değiştir
+              </button>
+            </div>
+            <AdminSettingsTab
+              settings={state.settings}
+              onChangeSettings={(next) => setState({ ...state, settings: next })}
+            />
+          </div>
         )}
 
         {tab === "campaigns" && (
@@ -970,6 +1279,123 @@ export function ModaskopAdminApp() {
         <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-xl shadow-xl flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           {toast}
+        </div>
+      )}
+
+      {showPassModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => setShowPassModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900">
+                <KeyRound className="w-4 h-4 text-[#1565c0]" />
+                Yönetici Şifre Değiştir
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPassModal(false)}
+                className="text-slate-500 hover:text-slate-800 font-bold cursor-pointer"
+              >
+                Kapat
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Yönetici Ad Soyad
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={passForm.newName}
+                  onChange={(e) => setPassForm({ ...passForm, newName: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#1565c0] font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Yönetici E-posta
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={passForm.newEmail}
+                  onChange={(e) => setPassForm({ ...passForm, newEmail: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#1565c0] font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Mevcut Şifre *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={passForm.currentPassword}
+                  onChange={(e) =>
+                    setPassForm({ ...passForm, currentPassword: e.target.value })
+                  }
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#1565c0]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Yeni Şifre *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={passForm.newPassword}
+                  onChange={(e) => setPassForm({ ...passForm, newPassword: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#1565c0]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Yeni Şifre (Tekrar) *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={passForm.confirmPassword}
+                  onChange={(e) =>
+                    setPassForm({ ...passForm, confirmPassword: e.target.value })
+                  }
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#1565c0]"
+                />
+              </div>
+
+              {passError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold">
+                  {passError}
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPassModal(false)}
+                  className="h-9 px-4 rounded-lg border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  disabled={passBusy}
+                  className="h-9 px-5 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] disabled:opacity-60 text-white font-extrabold cursor-pointer"
+                >
+                  {passBusy ? "Kaydediliyor..." : "Şifreyi Güncelle"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getAdminSessionFromRequest } from "@/lib/admin-auth"
 import { readDb, writeDb, type OrderStatus } from "@/lib/server-db"
 
 export const dynamic = "force-dynamic"
@@ -7,6 +8,9 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!getAdminSessionFromRequest(req)) {
+    return NextResponse.json({ error: "Yetkisiz erişim." }, { status: 401 })
+  }
   const { id } = await context.params
   const body = (await req.json()) as {
     status?: OrderStatus

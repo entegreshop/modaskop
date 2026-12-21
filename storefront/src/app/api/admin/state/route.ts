@@ -1,5 +1,6 @@
 import crypto from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
+import { getAdminSessionFromRequest } from "@/lib/admin-auth"
 import {
   readDb,
   writeDb,
@@ -11,7 +12,10 @@ import type { CampaignConfig } from "@/lib/campaign-engine"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!getAdminSessionFromRequest(req)) {
+    return NextResponse.json({ error: "Yetkisiz erişim." }, { status: 401 })
+  }
   const db = readDb()
   return NextResponse.json(db, {
     headers: {
@@ -22,6 +26,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!getAdminSessionFromRequest(req)) {
+    return NextResponse.json({ error: "Yetkisiz erişim." }, { status: 401 })
+  }
   try {
     const body = (await req.json()) as {
       type:
