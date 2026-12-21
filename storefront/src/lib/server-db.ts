@@ -262,15 +262,40 @@ export interface StoreSettings {
     bank_transfer: boolean
   }
   integrations: {
+    searchEnginesEnabled?: boolean
+    googleVerificationCode?: string
+    facebookVerificationCode?: string
+    yandexVerificationCode?: string
+    bingVerificationCode?: string
+    pinterestVerificationCode?: string
+    metaPixelEnabled?: boolean
     metaPixelId: string
     metaCapiEnabled: boolean
-    gtmId: string
+    metaCapiToken?: string
+    metaTestEventCode?: string
+    ga4Enabled?: boolean
     ga4MeasurementId: string
+    googleAdsEnabled?: boolean
     googleAdsConversionId: string
+    googleAdsConversionLabel?: string
+    gtmEnabled?: boolean
+    gtmId: string
+    openaiAdsEnabled?: boolean
+    openaiAdsPixelId?: string
+    openaiAdsApiKey?: string
+    tiktokPixelEnabled?: boolean
     tiktokPixelId?: string
+    tiktokAccessToken?: string
+    yandexMetrikaEnabled?: boolean
     yandexMetrikaId?: string
+    robotsTxtEnabled?: boolean
     robotsTxtContent?: string
+    llmsTxtEnabled?: boolean
+    llmsTxtContent?: string
+    scriptsEnabled?: boolean
     customHeadScripts?: string
+    customBodyScripts?: string
+    verificationFiles?: Array<{ id: string; filename: string; content: string }>
   }
   storeProfile: {
     domain: string
@@ -294,6 +319,32 @@ export interface StoreSettings {
   paymentConfig: DetailedPaymentConfig
   erpConfig: ErpConfig
   categories: CategoryRecord[]
+  contracts?: Record<string, string>
+}
+
+export interface XmlExportFeedRecord {
+  id: string
+  no: number
+  name: string
+  format: "facebook_instagram" | "google_merchant" | "akakce" | "cimri" | "standart"
+  currency: "TRY" | "USD" | "EUR"
+  language: "tr" | "en"
+  source: "all" | "storefront"
+  categories: string[]
+  brand: string
+  tag: string
+  priceType: "regular" | "discounted"
+  productStatus: "active" | "all" | "passive"
+  titleMode: "default" | "with_brand"
+  shortDescMode: "default" | "fabric_fit"
+  stockStatus: "all" | "in_stock" | "out_of_stock"
+  minStock: number
+  includeBarcodes: boolean
+  profitMarginPct: number
+  sortByNewest: boolean
+  preferWebp: boolean
+  hideWithoutImage: boolean
+  createdAt: string
 }
 
 export interface ModaskopDbState {
@@ -303,6 +354,7 @@ export interface ModaskopDbState {
   auditLogs: AuditLogEntry[]
   events: AnalyticsEventRecord[]
   settings: StoreSettings
+  xmlExports?: XmlExportFeedRecord[]
 }
 
 const DATA_DIR = path.join(process.cwd(), "data")
@@ -655,6 +707,81 @@ function createInitialState(): ModaskopDbState {
   }
 }
 
+export const DEFAULT_XML_EXPORTS: XmlExportFeedRecord[] = [
+  {
+    id: "e5066f92-a651-49ac-970b-29d85575f824",
+    no: 3,
+    name: "Meta Katalog",
+    format: "facebook_instagram",
+    currency: "TRY",
+    language: "tr",
+    source: "all",
+    categories: [],
+    brand: "",
+    tag: "",
+    priceType: "regular",
+    productStatus: "active",
+    titleMode: "default",
+    shortDescMode: "default",
+    stockStatus: "all",
+    minStock: -9999,
+    includeBarcodes: true,
+    profitMarginPct: 0,
+    sortByNewest: false,
+    preferWebp: true,
+    hideWithoutImage: true,
+    createdAt: "2026-12-20T00:00:00.000Z",
+  },
+  {
+    id: "9d6ccd92-9415-47c5-bf3c-854444433122",
+    no: 2,
+    name: "Google Merchant Tüm Ürünler",
+    format: "google_merchant",
+    currency: "TRY",
+    language: "tr",
+    source: "all",
+    categories: [],
+    brand: "",
+    tag: "",
+    priceType: "regular",
+    productStatus: "active",
+    titleMode: "default",
+    shortDescMode: "default",
+    stockStatus: "in_stock",
+    minStock: 1,
+    includeBarcodes: true,
+    profitMarginPct: 0,
+    sortByNewest: false,
+    preferWebp: true,
+    hideWithoutImage: true,
+    createdAt: "2026-12-20T00:00:00.000Z",
+  },
+  {
+    id: "1cea239f-0208-4731-b728-bcfb300807e0",
+    no: 1,
+    name: "Cimri & Akakçe Fiyat Karşılaştırma",
+    format: "akakce",
+    currency: "TRY",
+    language: "tr",
+    source: "all",
+    categories: [],
+    brand: "",
+    tag: "",
+    priceType: "regular",
+    productStatus: "active",
+    titleMode: "default",
+    shortDescMode: "default",
+    stockStatus: "in_stock",
+    minStock: 1,
+    includeBarcodes: true,
+    profitMarginPct: 0,
+    sortByNewest: false,
+    preferWebp: true,
+    hideWithoutImage: true,
+    createdAt: "2026-12-20T00:00:00.000Z",
+  },
+]
+
 export function readDb(): ModaskopDbState {
   try {
     if (!fs.existsSync(DB_FILE)) {
@@ -671,6 +798,10 @@ export function readDb(): ModaskopDbState {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       events: Array.isArray(parsed.events) ? parsed.events : [],
+      xmlExports:
+        Array.isArray(parsed.xmlExports) && parsed.xmlExports.length > 0
+          ? parsed.xmlExports
+          : JSON.parse(JSON.stringify(DEFAULT_XML_EXPORTS)),
       settings: {
         ...DEFAULT_SETTINGS,
         ...s,

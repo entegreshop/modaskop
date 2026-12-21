@@ -2,19 +2,101 @@
 
 import React, { useState } from "react"
 import {
+  Bell,
+  ChevronDown,
   ChevronLeft,
   CreditCard,
-  Globe,
-  Megaphone,
+  Mail,
+  MessageCircle,
   MessageSquare,
+  Rocket,
   Settings,
+  ShoppingBag,
+  Smartphone,
+  Sparkles,
+  Star,
   Truck,
   Zap,
 } from "lucide-react"
 import type { ShippingCarrierConfig, StoreSettings } from "@/lib/server-db"
 
-type ToolsSubTab = "payments" | "shipping" | "notifications" | "erp" | "xml"
+type ToolsSubTab = "payments" | "shipping" | "notifications" | "erp" | "plugins"
 type PaymentView = "list" | "paytr" | "bank_transfer" | "cash_on_delivery" | "card_on_delivery"
+
+const PLUGINS_CATALOG = [
+  {
+    id: "rocket",
+    title: "Rocket (Gelişmiş Önbellek / Cache)",
+    desc: "Sayfa açılış hızlarını maksimuma çıkaran tam sayfa ve sorgu önbellekleme teknolojisi.",
+    badge: "✓ Aktif",
+    iconBg: "bg-rose-50 text-rose-500",
+    kind: "rocket" as const,
+  },
+  {
+    id: "webmail",
+    title: "Kurumsal Webmail Yönetimi",
+    desc: "Alan adınıza özel kurumsal e-posta hesapları oluşturun ve webmail üzerinden yönetin.",
+    badge: "✓ 4 Hesap",
+    iconBg: "bg-indigo-50 text-indigo-500",
+    kind: "mail" as const,
+  },
+  {
+    id: "quotes",
+    title: "Toplu Teklif & İhale Modülü",
+    desc: "Müşterilerinizin ve bayilerinizin sepetteki ürünler için toplu fiyat teklifi istemesini sağlayın.",
+    badge: "✓ Aktif",
+    iconBg: "bg-amber-50 text-amber-600",
+    kind: "bag" as const,
+  },
+  {
+    id: "ai",
+    title: "Yapay Zeka (Text AI & Image Studio)",
+    desc: "Ürün açıklaması, SEO meta üretimi, yorum analizi ve yapay zeka ürün görseli iyileştirme.",
+    badge: "✓ 18.741 Kontör",
+    iconBg: "bg-purple-50 text-purple-600",
+    kind: "ai" as const,
+  },
+  {
+    id: "whatsapp",
+    title: "WhatsApp & Canlı Destek Balonu",
+    desc: "Site sağ alt köşesinde departman bazlı hızlı WhatsApp sipariş ve müşteri destek butonu.",
+    badge: "✓ Aktif",
+    iconBg: "bg-emerald-50 text-emerald-600",
+    kind: "wa" as const,
+  },
+  {
+    id: "instagram",
+    title: "Instagram & Reels Mağaza Vitrin",
+    desc: "Instagram gönderilerinizi ve Reels videolarınızı ürün etiketleriyle ana sayfada sergileyin.",
+    badge: "✓ Aktif",
+    iconBg: "bg-pink-50 text-pink-600",
+    kind: "star" as const,
+  },
+  {
+    id: "reviews",
+    title: "Google Müşteri Yorumları & Rich Snippets",
+    desc: "Google arama sonuçlarında yıldızlı ürün puanları ve doğrulanmış mağaza rozeti gösterimi.",
+    badge: "✓ Aktif",
+    iconBg: "bg-yellow-50 text-yellow-600",
+    kind: "star" as const,
+  },
+  {
+    id: "bundle",
+    title: "Ürün Kombin & Birlikte Al (Bundle)",
+    desc: "Ürün detay sayfasında tamamlayıcı ürünleri kombin olarak indirimli satarak sepeti büyütün.",
+    badge: "✓ Aktif",
+    iconBg: "bg-sky-50 text-sky-600",
+    kind: "bag" as const,
+  },
+  {
+    id: "size_wizard",
+    title: "Akıllı Beden & Kalıp Uyumluluk Sihirbazı",
+    desc: "Müşterinin boy/kilo ve kalıp tercihine göre %100 uyumlu bedeni anında önerir.",
+    badge: "✓ Aktif",
+    iconBg: "bg-slate-100 text-slate-700",
+    kind: "bell" as const,
+  },
+]
 
 export function AdminToolsTab({
   settings,
@@ -27,8 +109,15 @@ export function AdminToolsTab({
   onSaveAll: () => Promise<void>
   onNotify: (msg: string) => void
 }) {
-  const [subTab, setSubTab] = useState<ToolsSubTab>("shipping")
+  const [subTab, setSubTab] = useState<ToolsSubTab>("payments")
   const [paymentView, setPaymentView] = useState<PaymentView>("list")
+  const [openNotifChannel, setOpenNotifChannel] = useState<string | null>(null)
+  const [notifStates, setNotifStates] = useState({
+    email: true,
+    sms: false,
+    whatsapp: false,
+    mobilePush: false,
+  })
   const [carrierModal, setCarrierModal] = useState<ShippingCarrierConfig | null>(null)
   const [carrierModalTab, setCarrierModalTab] = useState<"genel" | "api" | "bolgeler" | "saatler">(
     "genel"
@@ -81,8 +170,8 @@ export function AdminToolsTab({
             ["payments", "Ödeme Yöntemleri"],
             ["shipping", "Kargo ve Teslimat"],
             ["notifications", "E-Posta, SMS ve WhatsApp"],
-            ["erp", "Muhasebe / ERP (E-Fatura)"],
-            ["xml", "XML Dışa Aktar"],
+            ["erp", "Muhasebe / ERP"],
+            ["plugins", "Eklentiler"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -962,67 +1051,198 @@ export function AdminToolsTab({
         </div>
       )}
 
-      {/* ==================== BİLDİRİMLER ==================== */}
+      {/* ==================== 3. GÖRSEL: E-POSTA, SMS VE WHATSAPP ==================== */}
       {subTab === "notifications" && (
-        <div className="admin-card p-6 space-y-3 text-xs">
-          <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900">
-            <MessageSquare className="w-4 h-4 text-[#1565c0]" /> E-Posta, SMS ve WhatsApp
-            Bildirimleri
+        <div className="max-w-4xl mx-auto space-y-3.5 text-xs">
+          <div className="admin-card px-5 py-4 text-slate-600 font-medium">
+            Müşterilerinize üyelik, sipariş ve ödeme aşamalarıyla ilgili otomatik bildirimler
+            gönderebilirsiniz.
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+          {[
+            {
+              key: "email" as const,
+              title: "E-Posta",
+              desc: "E-Postalar sistem tarafından otomatik gönderilmektedir. Kendi servisiniz mevcutsa SMTP veya Mailjet kullanabilirsiniz.",
+              icon: <Mail className="w-5 h-5 text-slate-700" />,
+            },
+            {
+              key: "sms" as const,
+              title: "SMS",
+              desc: "Verimor, Mobildev, Sanal Santral veya Netgsm servislerini kullanabilirsiniz.",
+              icon: <MessageSquare className="w-5 h-5 text-slate-700" />,
+            },
+            {
+              key: "whatsapp" as const,
+              title: "WhatsApp Mesajları",
+              desc: "Whatsapp mesajları için Ultramsg, Qpien veya Connexease kullanabilirsiniz.",
+              icon: <MessageCircle className="w-5 h-5 text-slate-700" />,
+            },
+            {
+              key: "mobilePush" as const,
+              title: "Mobil Uygulama Bildirimleri",
+              desc: "Mobil uygulamanızı yükleyen müşterilere bildirim gönderebilirsiniz.",
+              icon: <Smartphone className="w-5 h-5 text-slate-700" />,
+            },
+          ].map((ch) => {
+            const isOpen = openNotifChannel === ch.key
+            const isActive = notifStates[ch.key]
+            return (
+              <div key={ch.key} className="admin-card overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setOpenNotifChannel(isOpen ? null : ch.key)}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 hover:bg-slate-50/70 transition text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
+                      {ch.icon}
+                    </div>
+                    <div>
+                      <div className="text-sm font-extrabold text-slate-900">{ch.title}</div>
+                      <div className="text-[11.5px] text-slate-500 mt-0.5">{ch.desc}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                        isActive
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-rose-50 text-rose-600 border border-rose-200"
+                      }`}
+                    >
+                      {isActive ? "✓ Aktif" : "Kapalı"}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 transition-transform ${
+                        isOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </div>
+                </button>
+                {isOpen && (
+                  <div className="px-5 py-4 border-t border-slate-100 bg-slate-50/60 space-y-3">
+                    <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) =>
+                          setNotifStates((cur) => ({ ...cur, [ch.key]: e.target.checked }))
+                        }
+                      />
+                      {ch.title} bildirimlerini etkinleştir
+                    </label>
+                    {ch.key === "whatsapp" && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            WhatsApp Sipariş &amp; Teyit Hattı
+                          </label>
+                          <input
+                            type="text"
+                            value={settings.whatsappNumber}
+                            onChange={(e) =>
+                              onChangeSettings({ ...settings, whatsappNumber: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Instagram Mağaza Linki
+                          </label>
+                          <input
+                            type="text"
+                            value={settings.instagramUrl}
+                            onChange={(e) =>
+                              onChangeSettings({ ...settings, instagramUrl: e.target.value })
+                            }
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={onSaveAll}
+                        className="h-8 px-4 rounded-lg bg-[#10b981] hover:bg-[#059669] text-white font-bold cursor-pointer"
+                      >
+                        ✓ Kaydet
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+
+          <div className="admin-card p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <label className="block font-bold mb-1">WhatsApp Sipariş &amp; Teyit Hattı</label>
-              <input
-                type="text"
-                value={settings.whatsappNumber}
-                onChange={(e) =>
-                  onChangeSettings({ ...settings, whatsappNumber: e.target.value })
-                }
-                className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono"
-              />
+              <div className="text-sm font-extrabold text-slate-900">Bildirimler</div>
+              <div className="text-[11.5px] text-slate-500 mt-0.5">
+                E-posta, SMS, WhatsApp ve mobil uygulama bildirimlerindeki içerikleri düzenleyebilir
+                ve yeni bildirimler ekleyebilirsiniz.
+              </div>
             </div>
-            <div>
-              <label className="block font-bold mb-1">Instagram Mağaza Linki</label>
-              <input
-                type="text"
-                value={settings.instagramUrl}
-                onChange={(e) =>
-                  onChangeSettings({ ...settings, instagramUrl: e.target.value })
-                }
-                className="w-full h-9 px-3 rounded-lg border border-slate-300"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => onNotify("Varsayılan sipariş ve kargo bildirim şablonları aktif.")}
+              className="h-9 px-4 rounded-lg bg-[#10b981] hover:bg-[#059669] text-white font-bold cursor-pointer"
+            >
+              + Yeni Bildirim Ekle
+            </button>
           </div>
         </div>
       )}
 
-      {/* ==================== XML DIŞA AKTAR ==================== */}
-      {subTab === "xml" && (
-        <div className="admin-card p-6 space-y-4 text-xs">
-          <div className="flex items-center gap-2 font-extrabold text-sm text-slate-900">
-            <Megaphone className="w-4 h-4 text-[#1565c0]" /> Meta Commerce &amp; Google Merchant
-            XML Feedleri
+      {/* ==================== 5. GÖRSEL: EKLENTİLER (9 KART BİREBİR) ==================== */}
+      {subTab === "plugins" && (
+        <div className="max-w-5xl mx-auto space-y-4 text-xs">
+          <div className="admin-card px-5 py-4 text-slate-600 font-medium">
+            Mağazanızın hızını, dönüşüm oranlarını ve kurumsal iletişimini güçlendiren resmi
+            MODASKOP uygulama ve eklentilerini buradan yönetebilirsiniz.
           </div>
-          <p className="text-slate-600">
-            Feedler yalnızca herkese açık normal satış fiyatlarını ve canlı stokları yayınlar.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <a
-              href="/api/feeds/meta.xml"
-              target="_blank"
-              rel="noreferrer"
-              className="px-4 py-2.5 rounded-lg bg-[#1565c0] text-white font-bold inline-flex items-center gap-1.5"
-            >
-              <Globe className="w-4 h-4" /> Meta Catalog XML (/api/feeds/meta.xml)
-            </a>
-            <a
-              href="/api/feeds/google-merchant.xml"
-              target="_blank"
-              rel="noreferrer"
-              className="px-4 py-2.5 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1.5"
-            >
-              <Globe className="w-4 h-4" /> Google Merchant XML (/api/feeds/google-merchant.xml)
-            </a>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {PLUGINS_CATALOG.map((pl) => (
+              <div
+                key={pl.id}
+                className="admin-card p-5 flex flex-col justify-between gap-4 hover:shadow-md transition"
+              >
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${pl.iconBg}`}
+                  >
+                    {pl.kind === "rocket" && <Rocket className="w-5 h-5" />}
+                    {pl.kind === "mail" && <Mail className="w-5 h-5" />}
+                    {pl.kind === "bag" && <ShoppingBag className="w-5 h-5" />}
+                    {pl.kind === "ai" && <Sparkles className="w-5 h-5" />}
+                    {pl.kind === "wa" && <MessageCircle className="w-5 h-5" />}
+                    {pl.kind === "star" && <Star className="w-5 h-5" />}
+                    {pl.kind === "bell" && <Bell className="w-5 h-5" />}
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-[13px] font-extrabold text-slate-900 leading-snug">
+                      {pl.title}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">{pl.desc}</p>
+                  </div>
+                </div>
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10.5px] font-bold">
+                    {pl.badge}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNotify(`${pl.title} aktif ve yapılandırılmış durumda.`)}
+                    className="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-violet-600" /> Ayarlar &amp; Yönet
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -31,6 +31,7 @@ import { formatTRY } from "@/lib/format"
 import { AdminDashboardTab } from "./AdminDashboardTab"
 import { AdminOrdersTab } from "./AdminOrdersTab"
 import { AdminProductsTab } from "./AdminProductsTab"
+import { AdminReportsTab } from "./AdminReportsTab"
 import { AdminToolsTab } from "./AdminToolsTab"
 import { AdminSettingsTab } from "./AdminSettingsTab"
 import type {
@@ -38,6 +39,7 @@ import type {
   CategoryRecord,
   ModaskopDbState,
   StoreSettings,
+  XmlExportFeedRecord,
 } from "@/lib/server-db"
 
 type AdminTab =
@@ -366,6 +368,33 @@ export function ModaskopAdminApp() {
     }
     notify(`${data.deletedCount} ürün silindi.`)
     await loadState(true)
+  }
+
+  const saveXmlExport = async (feed: Partial<XmlExportFeedRecord>) => {
+    const res = await fetch("/api/admin/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "save_xml_export", payload: feed }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      notify(data.error || "XML dosyası kaydedilemedi.")
+      return
+    }
+    notify(`XML dosyası kaydedildi: ${data.feed?.name || ""}`)
+    await loadState(true)
+  }
+
+  const deleteXmlExport = async (id: string) => {
+    const res = await fetch("/api/admin/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "delete_xml_export", payload: { id } }),
+    })
+    if (res.ok) {
+      notify("XML dosyası silindi.")
+      await loadState(true)
+    }
   }
 
   const saveCategories = async (categories: CategoryRecord[]) => {
@@ -863,11 +892,15 @@ export function ModaskopAdminApp() {
             products={state.products}
             categories={state.settings.categories}
             campaign={state.campaign}
+            xmlExports={state.xmlExports || []}
+            storeDomain={state.settings.storeProfile.domain || "modaskop.com"}
             onSaveProduct={saveProduct}
             onCreateProduct={createProduct}
             onBulkSetProductActive={bulkSetProductActive}
             onDeleteProducts={deleteProducts}
             onSaveCategories={saveCategories}
+            onSaveXmlExport={saveXmlExport}
+            onDeleteXmlExport={deleteXmlExport}
             onRequestBulkPreview={requestBulkPreview}
             onNotify={notify}
           />
@@ -883,30 +916,14 @@ export function ModaskopAdminApp() {
         )}
 
         {tab === "settings" && (
-          <div className="space-y-4">
-            <div className="admin-card px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-extrabold text-slate-900">
-                  Yönetici Hesabı &amp; Giriş Güvenliği
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  Aktif yönetici e-postası: <strong className="text-slate-800">{adminEmail}</strong>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={openPasswordModal}
-                className="h-9 px-4 rounded-lg bg-[#0f172a] hover:bg-[#1e293b] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                E-posta / Şifre Değiştir
-              </button>
-            </div>
-            <AdminSettingsTab
-              settings={state.settings}
-              onChangeSettings={(next) => setState({ ...state, settings: next })}
-            />
-          </div>
+          <AdminSettingsTab
+            settings={state.settings}
+            adminEmail={adminEmail}
+            onChangeSettings={(next) => setState({ ...state, settings: next })}
+            onSaveAll={saveAllSettingsAndCampaign}
+            onOpenPasswordModal={openPasswordModal}
+            onNotify={notify}
+          />
         )}
 
         {tab === "campaigns" && (
@@ -1247,17 +1264,16 @@ export function ModaskopAdminApp() {
           </div>
         )}
 
-        {(tab === "marketplace" || tab === "reports") && (
+        {tab === "reports" && <AdminReportsTab state={state} onNotify={notify} />}
+
+        {tab === "marketplace" && (
           <div className="admin-card p-8 text-center text-xs text-slate-600 space-y-2">
             <div className="text-sm font-extrabold text-slate-900">
-              {tab === "marketplace"
-                ? "Trendyol · Hepsiburada · N11 · Çiçeksepeti Katalog Senkronizasyonu"
-                : "Gerçek Zamanlı Ciro, İndirim ve Maliyet Raporları"}
+              Trendyol · Hepsiburada · N11 · Çiçeksepeti Katalog Senkronizasyonu
             </div>
             <p>
-              {tab === "marketplace"
-                ? "Ürünler ve Kategoriler sekmelerinden tüm pazaryeri fiyat ve kategori eşleştirmelerini yönetebilirsiniz."
-                : "Tüm rapor metrikleri Ana Sayfa dashboard ekranında anlık gerçek siparişlerden hesaplanmaktadır."}
+              Ürünler ve Kategoriler sekmelerinden tüm pazaryeri fiyat ve kategori eşleştirmelerini
+              yönetebilirsiniz.
             </p>
           </div>
         )}

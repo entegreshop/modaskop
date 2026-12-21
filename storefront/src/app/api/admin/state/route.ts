@@ -7,6 +7,7 @@ import {
   type AdminProduct,
   type OrderStatus,
   type StoreSettings,
+  type XmlExportFeedRecord,
 } from "@/lib/server-db"
 import type { CampaignConfig } from "@/lib/campaign-engine"
 
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
         | "delete_products"
         | "bulk_order_status"
         | "merge_orders"
+        | "save_xml_export"
+        | "delete_xml_export"
       payload: unknown
     }
     const db = readDb()
@@ -350,6 +353,58 @@ export async function POST(req: NextRequest) {
         order: mergedOrder,
         barcodeWarnings,
       })
+    }
+
+    if (body.type === "save_xml_export") {
+      const feed = body.payload as Partial<XmlExportFeedRecord>
+      if (!feed?.name?.trim()) {
+        return NextResponse.json({ error: "XML Adı zorunludur." }, { status: 400 })
+      }
+      const list = db.xmlExports || []
+      const idx = feed.id ? list.findIndex((x) => x.id === feed.id) : -1
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...feed, name: feed.name.trim() }
+        db.xmlExports = list
+        writeDb(db)
+        return NextResponse.json({ ok: true, feed: list[idx] })
+      }
+      const nextNo = list.reduce((m, x) => Math.max(m, x.no || 0), 0) + 1
+      const created: XmlExportFeedRecord = {
+        id: crypto.randomUUID(),
+        no: nextNo,
+        name: feed.name.trim(),
+        format: feed.format || "facebook_instagram",
+        currency: feed.currency || "TRY",
+        language: feed.language || "tr",
+        source: feed.source || "all",
+        categories: Array.isArray(feed.categories) ? feed.categories : [],
+        brand: feed.brand || "",
+        tag: feed.tag || "",
+        priceType: feed.priceType || "regular",
+        productStatus: feed.productStatus || "active",
+        titleMode: feed.titleMode || "default",
+        shortDescMode: feed.shortDescMode || "default",
+        stockStatus: feed.stockStatus || "all",
+        minStock: Number.isFinite(Number(feed.minStock)) ? Number(feed.minStock) : -9999,
+        includeBarcodes: feed.includeBarcodes !== false,
+        profitMarginPct: Number.isFinite(Number(feed.profitMarginPct))
+          ? Number(feed.profitMarginPct)
+          : 0,
+        sortByNewest: Boolean(feed.sortByNewest),
+        preferWebp: feed.preferWebp !== false,
+        hideWithoutImage: feed.hideWithoutImage !== false,
+        createdAt: new Date().toISOString(),
+      }
+      db.xmlExports = [created, ...list]
+      writeDb(db)
+      return NextResponse.json({ ok: true, feed: created }, { status: 201 })
+    }
+
+    if (body.type === "delete_xml_export") {
+      const { id } = body.payload as { id: string }
+      db.xmlExports = (db.xmlExports || []).filter((x) => x.id !== id)
+      writeDb(db)
+      return NextResponse.json({ ok: true })
     }
 
     return NextResponse.json({ error: "Geçersiz işlem tipi." }, { status: 400 })

@@ -15,6 +15,7 @@ const IMAGE_EXTS: Record<string, string> = {
   "image/webp": ".webp",
   "image/avif": ".avif",
   "image/gif": ".gif",
+  "image/svg+xml": ".svg",
 }
 
 const VIDEO_EXTS: Record<string, string> = {
@@ -33,7 +34,7 @@ function resolveFileInfo(file: File): { kind: "image" | "video"; ext: string } |
   if (VIDEO_EXTS[mime]) return { kind: "video", ext: VIDEO_EXTS[mime] }
 
   const rawExt = path.extname(file.name || "").toLowerCase()
-  if ([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif"].includes(rawExt)) {
+  if ([".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".svg"].includes(rawExt)) {
     return { kind: "image", ext: rawExt === ".jpeg" ? ".jpg" : rawExt }
   }
   if ([".mp4", ".webm", ".mov", ".ogv"].includes(rawExt)) {

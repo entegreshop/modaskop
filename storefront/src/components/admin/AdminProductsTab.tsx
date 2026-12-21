@@ -24,7 +24,8 @@ import {
 import { ORDERED_SIZES } from "@/data/products"
 import { formatTRY } from "@/lib/format"
 import { computeProtectedUnitDiscount, type CampaignConfig } from "@/lib/campaign-engine"
-import type { AdminProduct, CategoryRecord } from "@/lib/server-db"
+import type { AdminProduct, CategoryRecord, XmlExportFeedRecord } from "@/lib/server-db"
+import { AdminXmlExportView } from "./AdminXmlExportView"
 
 type SubTab = "urunler" | "kategoriler" | "koleksiyonlar" | "markalar" | "etiketler" | "stok"
 
@@ -49,26 +50,35 @@ export function AdminProductsTab({
   products,
   categories,
   campaign,
+  xmlExports,
+  storeDomain,
   onSaveProduct,
   onCreateProduct,
   onBulkSetProductActive,
   onDeleteProducts,
   onSaveCategories,
+  onSaveXmlExport,
+  onDeleteXmlExport,
   onRequestBulkPreview,
   onNotify,
 }: {
   products: AdminProduct[]
   categories: CategoryRecord[]
   campaign: CampaignConfig
+  xmlExports: XmlExportFeedRecord[]
+  storeDomain: string
   onSaveProduct: (p: AdminProduct, customMsg?: string) => Promise<void>
   onCreateProduct: (p: AdminProduct) => Promise<void>
   onBulkSetProductActive: (ids: string[], isActive: boolean) => Promise<void>
   onDeleteProducts: (ids: string[]) => Promise<void>
   onSaveCategories: (cats: CategoryRecord[]) => Promise<void>
+  onSaveXmlExport: (feed: Partial<XmlExportFeedRecord>) => Promise<void>
+  onDeleteXmlExport: (id: string) => Promise<void>
   onRequestBulkPreview: (ids: string[], pct: number) => void
   onNotify: (msg: string) => void
 }) {
   const [subTab, setSubTab] = useState<SubTab>("urunler")
+  const [showXmlExport, setShowXmlExport] = useState(false)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "passive">("all")
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -467,6 +477,21 @@ export function AdminProductsTab({
     a.download = `modaskop-urunler-${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
     URL.revokeObjectURL(url)
+  }
+
+  if (showXmlExport) {
+    return (
+      <AdminXmlExportView
+        feeds={xmlExports}
+        categories={categories}
+        domain={storeDomain}
+        onBack={() => setShowXmlExport(false)}
+        onSaveFeed={onSaveXmlExport}
+        onDeleteFeed={onDeleteXmlExport}
+        onExportCsv={exportProductsCsv}
+        onNotify={onNotify}
+      />
+    )
   }
 
   // ==================== 3. GÖRSEL: ÜRÜNÜ DÜZENLE EKRANI ====================
@@ -1278,14 +1303,13 @@ export function AdminProductsTab({
               >
                 <Plus className="w-3.5 h-3.5" /> Yeni Ürün
               </button>
-              <a
-                href="/api/feeds/meta.xml"
-                target="_blank"
-                rel="noreferrer"
-                className="h-9 px-3.5 rounded-lg bg-[#1d6ef2] hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              <button
+                type="button"
+                onClick={() => setShowXmlExport(true)}
+                className="h-9 px-3.5 rounded-lg bg-[#1d6ef2] hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 XML İşlemleri
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={exportProductsCsv}
