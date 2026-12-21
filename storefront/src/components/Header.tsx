@@ -85,7 +85,7 @@ export function Header({
           scrolled ? "h-[52px]" : "h-[58px]"
         }`}
       >
-        <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-3">
+        <div className="relative max-w-7xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-3">
           {/* Mobil Sol: Hamburger */}
           <button
             type="button"
@@ -96,14 +96,14 @@ export function Header({
             <Menu className="w-5 h-5" />
           </button>
 
-          {/* Logo (Mobilde ortada, Masaüstünde solda) */}
+          {/* Logo (Mobilde tam ortada, Masaüstünde solda) */}
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="flex items-center shrink-0"
+            className="flex items-center shrink-0 absolute left-1/2 -translate-x-1/2 lg:static lg:translate-x-0"
           >
             {logoUrl ? (
               <img

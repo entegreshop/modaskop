@@ -47,6 +47,12 @@ export function ModaskopStorefront({
     logoHeight?: number;
     topAnnouncement?: string;
   }>({});
+  const [livePaymentMethods, setLivePaymentMethods] = useState({
+    cod_cash: true,
+    cod_card: true,
+    paytr_online: true,
+    bank_transfer: true,
+  });
 
   const setCartDrawerOpen = useShopStore((s) => s.setCartDrawerOpen);
   const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
@@ -136,6 +142,9 @@ export function ModaskopStorefront({
             logoHeight: data.settings.storeProfile?.logoHeight,
             topAnnouncement: data.settings.topAnnouncement,
           });
+          if (data.settings.paymentMethods) {
+            setLivePaymentMethods(data.settings.paymentMethods);
+          }
         }
       })
       .catch(() => {
@@ -572,7 +581,11 @@ export function ModaskopStorefront({
       />
       <UnlockCelebrationModal />
       <CartDrawer onToast={showToast} campaign={liveCampaign} products={liveProducts} />
-      <CheckoutModal campaign={liveCampaign} products={liveProducts} />
+      <CheckoutModal
+        campaign={liveCampaign}
+        products={liveProducts}
+        paymentMethods={livePaymentMethods}
+      />
 
       {/* Bildirim Toast */}
       {toastMsg && (

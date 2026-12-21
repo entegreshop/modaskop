@@ -34,7 +34,6 @@ const checkoutSchema = z.object({
   email: z.string().email("Geçerli bir e-posta adresi girin").or(z.literal("")),
   city: z.string().min(1, "İl seçiniz"),
   district: z.string().min(1, "İlçe seçiniz"),
-  neighborhood: z.string().min(2, "Mahalle giriniz"),
   address: z.string().min(8, "Açık teslimat adresinizi yazınız"),
   orderNote: z.string().optional(),
   paymentMethod: z.enum(["cod_cash", "cod_card", "paytr_online", "bank_transfer"]),
@@ -48,9 +47,21 @@ type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 export function CheckoutModal({
   campaign = DEFAULT_CAMPAIGN_CONFIG,
   products = MOCK_PRODUCTS,
+  paymentMethods = {
+    cod_cash: true,
+    cod_card: true,
+    paytr_online: true,
+    bank_transfer: true,
+  },
 }: {
   campaign?: CampaignConfig;
   products?: StoreProduct[];
+  paymentMethods?: {
+    cod_cash: boolean;
+    cod_card: boolean;
+    paytr_online: boolean;
+    bank_transfer: boolean;
+  };
 } = {}) {
   const open = useShopStore((s) => s.checkoutOpen);
   const setOpen = useShopStore((s) => s.setCheckoutOpen);
@@ -85,7 +96,6 @@ export function CheckoutModal({
       email: "",
       city: "İstanbul",
       district: "Kadıköy",
-      neighborhood: "",
       address: "",
       orderNote: "",
       paymentMethod: "cod_cash",
@@ -100,6 +110,50 @@ export function CheckoutModal({
   const isCod = selectedPayment === "cod_cash" || selectedPayment === "cod_card";
   const codFee = isCod ? campaign.codFeeKurus : 0;
   const grandTotalKurus = pricing.finalSubtotalKurus + pricing.shippingFeeKurus + codFee;
+
+  const availablePaymentOptions = useMemo(() => {
+    const all = [
+      {
+        val: "cod_cash" as const,
+        title: "Kapıda Nakit Ödeme",
+        sub: "Şeffaf kargo ile görerek öde",
+        icon: Banknote,
+        enabled: paymentMethods.cod_cash,
+      },
+      {
+        val: "cod_card" as const,
+        title: "Kapıda Kredi Kartı",
+        sub: "Kurye POS cihazı ile ödeme",
+        icon: CreditCard,
+        enabled: paymentMethods.cod_card,
+      },
+      {
+        val: "paytr_online" as const,
+        title: "PayTR Online Ödeme",
+        sub: "3D Secure · Ek ücret yok",
+        icon: ShieldCheck,
+        enabled: paymentMethods.paytr_online,
+      },
+      {
+        val: "bank_transfer" as const,
+        title: "Havale / EFT",
+        sub: "IBAN ile hızlı ödeme",
+        icon: Building2,
+        enabled: paymentMethods.bank_transfer,
+      },
+    ];
+    const activeOnes = all.filter((x) => x.enabled);
+    return activeOnes.length > 0 ? activeOnes : [all[0]];
+  }, [paymentMethods]);
+
+  useEffect(() => {
+    if (
+      availablePaymentOptions.length > 0 &&
+      !availablePaymentOptions.some((o) => o.val === selectedPayment)
+    ) {
+      setValue("paymentMethod", availablePaymentOptions[0].val);
+    }
+  }, [availablePaymentOptions, selectedPayment, setValue]);
 
   const paymentTrackedRef = useRef(false);
 
@@ -152,7 +206,7 @@ export function CheckoutModal({
             email: values.email?.trim() || undefined,
             city: values.city,
             district: values.district,
-            neighborhood: values.neighborhood.trim(),
+            neighborhood: "",
             address: values.address.trim(),
             note: values.orderNote?.trim() || undefined,
           },
@@ -337,21 +391,6 @@ export function CheckoutModal({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#111111] mb-1">Mahalle *</label>
-                  <input
-                    type="text"
-                    placeholder="Örn: Caferağa Mahallesi"
-                    {...register("neighborhood")}
-                    className="w-full h-10 px-3 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] focus:bg-white focus:border-[#111111] focus:outline-none text-sm"
-                  />
-                  {errors.neighborhood && (
-                    <p className="text-[11px] text-[#E11D48] mt-1">
-                      {errors.neighborhood.message}
-                    </p>
-                  )}
-                </div>
-
-                <div>
                   <label className="block font-bold text-[#111111] mb-1">Açık Adres *</label>
                   <textarea
                     rows={2}
@@ -380,32 +419,7 @@ export function CheckoutModal({
                 <div className="pt-2 space-y-2">
                   <label className="block font-extrabold text-[#111111]">Ödeme Yöntemi *</label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {[
-                      {
-                        val: "cod_cash",
-                        title: "Kapıda Nakit Ödeme",
-                        sub: "Şeffaf kargo ile görerek öde",
-                        icon: Banknote,
-                      },
-                      {
-                        val: "cod_card",
-                        title: "Kapıda Kredi Kartı",
-                        sub: "Kurye POS cihazı ile ödeme",
-                        icon: CreditCard,
-                      },
-                      {
-                        val: "paytr_online",
-                        title: "PayTR Online Ödeme",
-                        sub: "3D Secure · Ek ücret yok",
-                        icon: ShieldCheck,
-                      },
-                      {
-                        val: "bank_transfer",
-                        title: "Havale / EFT",
-                        sub: "IBAN ile hızlı ödeme",
-                        icon: Building2,
-                      },
-                    ].map((pm) => {
+                    {availablePaymentOptions.map((pm) => {
                       const Icon = pm.icon;
                       const active = selectedPayment === pm.val;
                       return (

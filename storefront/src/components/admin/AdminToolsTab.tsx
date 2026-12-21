@@ -437,15 +437,53 @@ export function AdminToolsTab({
                       <span className="text-sm font-extrabold text-slate-900">{m.title}</span>
                     </div>
                     <p className="text-xs text-slate-500">{m.desc}</p>
-                    <span
-                      className={`inline-block mt-1 px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextActive = !m.active
+                        const nextPay = {
+                          ...pay,
+                          paytr: m.key === "paytr" ? { ...pay.paytr, active: nextActive } : pay.paytr,
+                          bankTransfer:
+                            m.key === "bank_transfer"
+                              ? { ...pay.bankTransfer, active: nextActive }
+                              : pay.bankTransfer,
+                          cashOnDelivery:
+                            m.key === "cash_on_delivery"
+                              ? { ...pay.cashOnDelivery, active: nextActive }
+                              : pay.cashOnDelivery,
+                          cardOnDelivery:
+                            m.key === "card_on_delivery"
+                              ? { ...pay.cardOnDelivery, active: nextActive }
+                              : pay.cardOnDelivery,
+                        }
+                        onChangeSettings({
+                          ...settings,
+                          paymentConfig: nextPay,
+                          paymentMethods: {
+                            cod_cash: nextPay.cashOnDelivery.active,
+                            cod_card: nextPay.cardOnDelivery.active,
+                            paytr_online: nextPay.paytr.active,
+                            bank_transfer: nextPay.bankTransfer.active,
+                          },
+                        })
+                        onNotify(
+                          `${m.title} ${nextActive ? "aktif" : "pasif"} yapıldı. Vitrine yansıtmak için üstteki Kaydet butonuna basın.`
+                        )
+                      }}
+                      className={`inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold transition cursor-pointer ${
                         m.active
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "bg-slate-100 text-slate-500"
+                          ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                          : "bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200"
                       }`}
                     >
-                      {m.active ? "● Aktif" : "○ Pasif"}
-                    </span>
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          m.active ? "bg-emerald-500" : "bg-slate-400"
+                        }`}
+                      />
+                      {m.active ? "Aktif (Pasif Yap)" : "Pasif (Aktif Yap)"}
+                    </button>
                   </div>
                   <button
                     type="button"
