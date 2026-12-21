@@ -121,6 +121,9 @@ export interface AnalyticsEventRecord {
   valueKurus?: number
   productId?: string
   size?: string
+  sessionId?: string
+  device?: "mobile" | "desktop"
+  source?: string
 }
 
 export interface ShippingRegion {

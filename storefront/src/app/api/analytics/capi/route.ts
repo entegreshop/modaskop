@@ -19,6 +19,9 @@ export async function POST(req: NextRequest) {
       productId?: string
       size?: string
       sourceUrl?: string
+      sessionId?: string
+      device?: "mobile" | "desktop"
+      source?: string
     }
 
     if (!body?.eventName || !body?.eventId) {
@@ -36,6 +39,9 @@ export async function POST(req: NextRequest) {
         valueKurus: body.valueKurus,
         productId: body.productId,
         size: body.size,
+        sessionId: body.sessionId,
+        device: body.device,
+        source: body.source,
       })
       if (db.events.length > 5000) {
         db.events = db.events.slice(0, 5000)

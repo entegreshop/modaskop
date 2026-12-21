@@ -873,8 +873,9 @@ export function ModaskopAdminApp() {
         {tab === "dashboard" && (
           <AdminDashboardTab
             state={state}
-            onRefresh={loadState}
+            onRefresh={() => loadState(true)}
             onGoOrders={() => setTab("orders")}
+            onGoProducts={() => setTab("products")}
           />
         )}
 

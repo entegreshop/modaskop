@@ -156,10 +156,12 @@ export function CheckoutModal({
   }, [availablePaymentOptions, selectedPayment, setValue]);
 
   const paymentTrackedRef = useRef(false);
+  const shippingTrackedRef = useRef(false);
 
   useEffect(() => {
     if (open && !lastOrderNumber) {
       paymentTrackedRef.current = false;
+      shippingTrackedRef.current = false;
       trackModaskopEvent({
         eventName: "InitiateCheckout",
         contentIds: cart.map((c) => c.productId),
@@ -171,6 +173,22 @@ export function CheckoutModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const addressValue = watch("address");
+  useEffect(() => {
+    if (open && !lastOrderNumber && addressValue && addressValue.trim().length >= 5 && !shippingTrackedRef.current) {
+      shippingTrackedRef.current = true;
+      trackModaskopEvent({
+        eventName: "AddShippingInfo",
+        contentIds: cart.map((c) => c.productId),
+        contentType: "product",
+        valueKurus: grandTotalKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, addressValue]);
 
   useEffect(() => {
     if (open && !lastOrderNumber && selectedPayment && !paymentTrackedRef.current) {

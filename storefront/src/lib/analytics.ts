@@ -23,6 +23,7 @@ export type ModaskopEventName =
   | "AddToCart"
   | "RemoveFromCart"
   | "InitiateCheckout"
+  | "AddShippingInfo"
   | "AddPaymentInfo"
   | "Purchase"
   | "CampaignViewed"
@@ -55,6 +56,82 @@ function makeEventId(name: string): string {
       ? crypto.randomUUID().slice(0, 12)
       : Math.random().toString(36).slice(2, 12)
   return `msk_${name}_${Date.now()}_${rand}`
+}
+
+function getVisitorSessionId(): string {
+  if (typeof window === "undefined") return "srv"
+  try {
+    const key = "msk_visitor_sid"
+    let sid = window.sessionStorage.getItem(key)
+    if (!sid) {
+      sid =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? `s_${crypto.randomUUID().slice(0, 12)}`
+          : `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+      window.sessionStorage.setItem(key, sid)
+    }
+    return sid
+  } catch {
+    return `s_${Date.now().toString(36)}`
+  }
+}
+
+function detectDeviceType(): "mobile" | "desktop" {
+  if (typeof window === "undefined") return "desktop"
+  const ua = navigator.userAgent || ""
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return "mobile"
+  }
+  return window.innerWidth < 768 ? "mobile" : "desktop"
+}
+
+function detectTrafficSource(): string {
+  if (typeof window === "undefined") return "Doğrudan"
+  try {
+    const cacheKey = "msk_traffic_source"
+    const params = new URLSearchParams(window.location.search)
+    const utmSource = (params.get("utm_source") || "").toLowerCase()
+    const fbclid = params.get("fbclid")
+    const gclid = params.get("gclid")
+    const ttclid = params.get("ttclid")
+    const ref = (document.referrer || "").toLowerCase()
+
+    let detected = ""
+    if (utmSource.includes("instagram") || utmSource === "ig" || ref.includes("instagram.com") || ref.includes("l.instagram.com")) {
+      detected = "Instagram"
+    } else if (
+      utmSource.includes("facebook") ||
+      utmSource === "fb" ||
+      utmSource.includes("meta") ||
+      fbclid ||
+      ref.includes("facebook.com") ||
+      ref.includes("fb.com")
+    ) {
+      detected = "Facebook / Meta"
+    } else if (utmSource.includes("tiktok") || ttclid || ref.includes("tiktok.com")) {
+      detected = "TikTok"
+    } else if (utmSource.includes("google") || gclid || ref.includes("google.")) {
+      detected = "Google"
+    } else if (utmSource.includes("whatsapp") || ref.includes("whatsapp.com")) {
+      detected = "WhatsApp"
+    } else if (utmSource) {
+      detected = utmSource.charAt(0).toUpperCase() + utmSource.slice(1)
+    } else if (ref && !ref.includes(window.location.hostname.toLowerCase())) {
+      try {
+        detected = new URL(document.referrer).hostname.replace(/^www\./, "")
+      } catch {
+        detected = "Yönlendirme"
+      }
+    }
+
+    if (detected) {
+      window.sessionStorage.setItem(cacheKey, detected)
+      return detected
+    }
+    return window.sessionStorage.getItem(cacheKey) || "Doğrudan"
+  } catch {
+    return "Doğrudan"
+  }
 }
 
 const STANDARD_META_EVENTS = new Set<string>([
@@ -106,6 +183,7 @@ export function trackModaskopEvent(params: TrackEventParams): string | null {
     AddToCart: "add_to_cart",
     RemoveFromCart: "remove_from_cart",
     InitiateCheckout: "begin_checkout",
+    AddShippingInfo: "add_shipping_info",
     AddPaymentInfo: "add_payment_info",
     Purchase: "purchase",
     CampaignUnlocked: "campaign_unlock",
@@ -137,6 +215,9 @@ export function trackModaskopEvent(params: TrackEventParams): string | null {
       size: params.size,
       campaignStatus: params.campaignStatus,
       sourceUrl: window.location.href,
+      sessionId: getVisitorSessionId(),
+      device: detectDeviceType(),
+      source: detectTrafficSource(),
     }),
   }).catch(() => {
     // Analytics must never block UX
