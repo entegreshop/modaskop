@@ -14,7 +14,12 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { DEFAULT_CAMPAIGN_CONFIG, calculateCartPricing } from "@/lib/campaign-engine";
+import {
+  DEFAULT_CAMPAIGN_CONFIG,
+  calculateCartPricing,
+  type CampaignConfig,
+  type StoreProduct,
+} from "@/lib/campaign-engine";
 import { MOCK_PRODUCTS } from "@/data/products";
 import { TURKEY_CITIES, TURKEY_CITY_NAMES } from "@/data/turkey-cities";
 import { formatTRY } from "@/lib/format";
@@ -40,7 +45,13 @@ const checkoutSchema = z.object({
 
 type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 
-export function CheckoutModal() {
+export function CheckoutModal({
+  campaign = DEFAULT_CAMPAIGN_CONFIG,
+  products = MOCK_PRODUCTS,
+}: {
+  campaign?: CampaignConfig;
+  products?: StoreProduct[];
+} = {}) {
   const open = useShopStore((s) => s.checkoutOpen);
   const setOpen = useShopStore((s) => s.setCheckoutOpen);
   const cart = useShopStore((s) => s.cart);
@@ -54,10 +65,10 @@ export function CheckoutModal() {
     () => `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
   );
 
-  const cartItems = useMemo(() => hydrateCartItems(cart, MOCK_PRODUCTS), [cart]);
+  const cartItems = useMemo(() => hydrateCartItems(cart, products), [cart, products]);
   const pricing = useMemo(
-    () => calculateCartPricing(cartItems, DEFAULT_CAMPAIGN_CONFIG),
-    [cartItems]
+    () => calculateCartPricing(cartItems, campaign),
+    [cartItems, campaign]
   );
 
   const {
@@ -87,7 +98,7 @@ export function CheckoutModal() {
   const districts = TURKEY_CITIES[selectedCity] || ["Merkez"];
 
   const isCod = selectedPayment === "cod_cash" || selectedPayment === "cod_card";
-  const codFee = isCod ? DEFAULT_CAMPAIGN_CONFIG.codFeeKurus : 0;
+  const codFee = isCod ? campaign.codFeeKurus : 0;
   const grandTotalKurus = pricing.finalSubtotalKurus + pricing.shippingFeeKurus + codFee;
 
   const paymentTrackedRef = useRef(false);

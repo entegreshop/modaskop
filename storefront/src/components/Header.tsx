@@ -18,7 +18,17 @@ const DESKTOP_NAV = [
   { key: "last-pieces", label: "Son Kalanlar" },
 ];
 
-export function Header() {
+export function Header({
+  logoUrl,
+  logoHeight = 40,
+  brandName = "MODASKOP",
+  topAnnouncement,
+}: {
+  logoUrl?: string;
+  logoHeight?: number;
+  brandName?: string;
+  topAnnouncement?: string;
+} = {}) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -59,8 +69,14 @@ export function Header() {
     <>
       {/* 1. Üst bilgilendirme alanı */}
       <div className="bg-[#111111] text-white text-[11px] font-semibold tracking-[0.14em] uppercase py-2 px-3 text-center">
-        ŞEFFAF KARGO <span className="text-white/40 mx-1.5">•</span> KAPIDA ÖDEME{" "}
-        <span className="text-white/40 mx-1.5">•</span> HIZLI GÖNDERİM
+        {topAnnouncement ? (
+          topAnnouncement
+        ) : (
+          <>
+            ŞEFFAF KARGO <span className="text-white/40 mx-1.5">•</span> KAPIDA ÖDEME{" "}
+            <span className="text-white/40 mx-1.5">•</span> HIZLI GÖNDERİM
+          </>
+        )}
       </div>
 
       {/* 2. MODASKOP Sticky Header */}
@@ -89,7 +105,16 @@ export function Header() {
             }}
             className="flex items-center shrink-0"
           >
-            <ModaskopLogo className={scrolled ? "h-5 sm:h-6" : "h-6"} />
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={brandName}
+                style={{ height: Math.min(44, Math.max(24, logoHeight)) }}
+                className="w-auto object-contain"
+              />
+            ) : (
+              <ModaskopLogo className={scrolled ? "h-5 sm:h-6" : "h-6"} />
+            )}
           </a>
 
           {/* Masaüstü Kategoriler */}

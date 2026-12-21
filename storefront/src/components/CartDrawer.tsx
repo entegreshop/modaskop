@@ -17,13 +17,23 @@ import {
   calculateCartPricing,
   computeProtectedUnitDiscount,
   simulateRemoveLine,
+  type CampaignConfig,
+  type StoreProduct,
 } from "@/lib/campaign-engine";
 import { MOCK_PRODUCTS } from "@/data/products";
 import { formatTRY } from "@/lib/format";
 import { trackModaskopEvent } from "@/lib/analytics";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
-export function CartDrawer({ onToast }: { onToast: (msg: string) => void }) {
+export function CartDrawer({
+  onToast,
+  campaign = DEFAULT_CAMPAIGN_CONFIG,
+  products = MOCK_PRODUCTS,
+}: {
+  onToast: (msg: string) => void;
+  campaign?: CampaignConfig;
+  products?: StoreProduct[];
+}) {
   const open = useShopStore((s) => s.cartDrawerOpen);
   const setOpen = useShopStore((s) => s.setCartDrawerOpen);
   const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
@@ -38,27 +48,24 @@ export function CartDrawer({ onToast }: { onToast: (msg: string) => void }) {
     null
   );
 
-  const cartItems = useMemo(() => hydrateCartItems(cart, MOCK_PRODUCTS), [cart]);
+  const cartItems = useMemo(() => hydrateCartItems(cart, products), [cart, products]);
   const pricing = useMemo(
-    () => calculateCartPricing(cartItems, DEFAULT_CAMPAIGN_CONFIG),
-    [cartItems]
+    () => calculateCartPricing(cartItems, campaign),
+    [cartItems, campaign]
   );
 
   const removePreview = useMemo(() => {
     if (!pendingRemoveVariantId) return null;
-    return simulateRemoveLine(
-      cartItems,
-      pendingRemoveVariantId,
-      DEFAULT_CAMPAIGN_CONFIG
-    );
-  }, [cartItems, pendingRemoveVariantId]);
+    return simulateRemoveLine(cartItems, pendingRemoveVariantId, campaign);
+  }, [cartItems, pendingRemoveVariantId, campaign]);
 
   // Bölüm 20: Sepet içi çapraz satış önerileri (gerçek stok + seçili beden uyumlu)
   const crossSellProducts = useMemo(() => {
     const inCartIds = new Set(cart.map((c) => c.productId));
-    return MOCK_PRODUCTS.filter((p) => {
-      if (inCartIds.has(p.id)) return false;
-      const preview = computeProtectedUnitDiscount(p, DEFAULT_CAMPAIGN_CONFIG);
+    return products
+      .filter((p) => {
+        if (inCartIds.has(p.id)) return false;
+        const preview = computeProtectedUnitDiscount(p, campaign);
       if (!preview.discountAllowed) return false;
       const avail = p.variants.filter((v) => v.stock > 0);
       if (avail.length === 0) return false;

@@ -41,6 +41,12 @@ export function ModaskopStorefront({
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [liveProducts, setLiveProducts] = useState<StoreProduct[]>(MOCK_PRODUCTS);
   const [liveCampaign, setLiveCampaign] = useState<CampaignConfig>(DEFAULT_CAMPAIGN_CONFIG);
+  const [liveStoreProfile, setLiveStoreProfile] = useState<{
+    brandName?: string;
+    logoUrl?: string;
+    logoHeight?: number;
+    topAnnouncement?: string;
+  }>({});
 
   const setCartDrawerOpen = useShopStore((s) => s.setCartDrawerOpen);
   const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
@@ -122,6 +128,14 @@ export function ModaskopStorefront({
         }
         if (data.campaign) {
           setLiveCampaign(data.campaign);
+        }
+        if (data.settings) {
+          setLiveStoreProfile({
+            brandName: data.settings.storeProfile?.brandName,
+            logoUrl: data.settings.storeProfile?.logoUrl,
+            logoHeight: data.settings.storeProfile?.logoHeight,
+            topAnnouncement: data.settings.topAnnouncement,
+          });
         }
       })
       .catch(() => {
@@ -264,7 +278,12 @@ export function ModaskopStorefront({
   return (
     <div className="min-h-screen flex flex-col bg-white pb-24">
       {/* 1 & 2. Üst Bilgilendirme + Header */}
-      <Header />
+      <Header
+        logoUrl={liveStoreProfile.logoUrl}
+        logoHeight={liveStoreProfile.logoHeight}
+        brandName={liveStoreProfile.brandName}
+        topAnnouncement={liveStoreProfile.topAnnouncement}
+      />
 
       {/* 3. İnteraktif Kampanya Giriş Ekranı */}
       <CampaignHero />
@@ -500,7 +519,16 @@ export function ModaskopStorefront({
       <footer className="bg-[#F6F6F6] border-t border-[#E5E7EB] mt-8">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-8 grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs text-[#71717A]">
           <div className="space-y-2.5">
-            <ModaskopLogo className="h-5" />
+            {liveStoreProfile.logoUrl ? (
+              <img
+                src={liveStoreProfile.logoUrl}
+                alt={liveStoreProfile.brandName || "MODASKOP"}
+                style={{ height: Math.min(40, liveStoreProfile.logoHeight || 32) }}
+                className="w-auto object-contain"
+              />
+            ) : (
+              <ModaskopLogo className="h-5" />
+            )}
             <p className="leading-relaxed">
               <strong className="text-[#111111]">BİRİNİ SEÇ, İNDİRİMLERİ AÇ!</strong> MODASKOP,
               sezon sonu ve sınırlı beden kadın giyim ürünlerini şeffaf fiyat ve hızlı teslimat
@@ -533,11 +561,18 @@ export function ModaskopStorefront({
       {/* 13. Sabit Alt Sepet & Kazanç Barı */}
       <StickyCartBar />
 
-      {/* Modallar */}
-      <QuickViewModal onToast={showToast} />
+      {/* Tam Sayfa Ürün Detay + Sepet + Ödeme */}
+      <QuickViewModal
+        onToast={showToast}
+        products={liveProducts}
+        campaign={liveCampaign}
+        logoUrl={liveStoreProfile.logoUrl}
+        logoHeight={liveStoreProfile.logoHeight}
+        brandName={liveStoreProfile.brandName}
+      />
       <UnlockCelebrationModal />
-      <CartDrawer onToast={showToast} />
-      <CheckoutModal />
+      <CartDrawer onToast={showToast} campaign={liveCampaign} products={liveProducts} />
+      <CheckoutModal campaign={liveCampaign} products={liveProducts} />
 
       {/* Bildirim Toast */}
       {toastMsg && (
