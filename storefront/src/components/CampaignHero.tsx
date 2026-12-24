@@ -122,22 +122,18 @@ function buildRealDemoCards(): {
 const REAL_DEMO = buildRealDemoCards();
 
 /**
- * 6 saniyelik (0-6000ms) interaktif örnek kampanya animasyonu:
- * - Gerçek müşteri sepetine dokunmaz, gerçek event üretmez ("Örnek Sepet" etiketlidir)
- * - Reduced motion & sayfa görünürlüğü (visibilitychange) desteklidir
- * - Gerçek ürün görselleri ve gerçek fiyatlarla çalışır
+ * 8.5 saniyelik hikâye odaklı interaktif kampanya animasyonu:
+ * - Adım 0 (0.0-1.3s): İmleç 1. ürüne gider ("1. Ürünü Seç")
+ * - Adım 1 (1.3-2.9s): 1. ürüne tıklar -> "✓ SEPETE EKLENDİ!" popup balonu çıkar (Sepet: 1)
+ * - Adım 2 (2.9-4.7s): Merkezde "1 ÜRÜN AL, DİĞER ÜRÜNLER YARI FİYATINA!" popup bildirimi açılır
+ * - Adım 3 (4.7-6.6s): 2. ve 3. ürünler anında yarı fiyatına düşer (-%50 YARI FİYATI!)
+ * - Adım 4 (6.6-8.5s): 2. ve 3. ürün de sepete eklenir (Sepet: 3) + Toplam kazanç vurgusu
  */
 function InteractiveCampaignDemo() {
   const prefersReduced = useReducedMotion();
   const setQuickViewProductId = useShopStore((s) => s.setQuickViewProductId);
   const [paused, setPaused] = useState(false);
-  const [phase, setPhase] = useState<0 | 1 | 2 | 3 | 4>(prefersReduced ? 4 : 0);
-
-  // 0: 0.0-1.0s (giriş, kilitli)
-  // 1: 1.0-2.0s (imleç 1. ürüne tıklar, örnek sepet=1)
-  // 2: 2.0-3.0s (kilitler açılır, İNDİRİMLER AÇILDI!)
-  // 3: 3.0-4.5s (2. ve 3. ürün fiyatları düşer: 1.200->600, 800->400)
-  // 4: 4.5-6.0s (toplam kazanç: 3.200 -> 2.200, 1.000 TL KAZANDIN! + konfeti)
+  const [phase, setPhase] = useState<0 | 1 | 2 | 3 | 4>(prefersReduced ? 3 : 0);
 
   useEffect(() => {
     if (prefersReduced || paused) return;
@@ -149,11 +145,11 @@ function InteractiveCampaignDemo() {
       if (!isVisible) return;
       setPhase(0);
       timers = [
-        setTimeout(() => setPhase(1), 1000),
-        setTimeout(() => setPhase(2), 2000),
-        setTimeout(() => setPhase(3), 3000),
-        setTimeout(() => setPhase(4), 4500),
-        setTimeout(() => runCycle(), 6400),
+        setTimeout(() => setPhase(1), 1300),
+        setTimeout(() => setPhase(2), 2900),
+        setTimeout(() => setPhase(3), 4700),
+        setTimeout(() => setPhase(4), 6600),
+        setTimeout(() => runCycle(), 8700),
       ];
     };
 
@@ -175,172 +171,263 @@ function InteractiveCampaignDemo() {
   const demoCards = REAL_DEMO.cards;
   const starterCard = demoCards[0];
 
+  const addedFirst = phase >= 1;
+  const showUnlockPopup = phase === 2;
   const unlocked = phase >= 2;
   const pricesDropped = phase >= 3;
   const showTotal = phase >= 4;
 
+  const stepLabels = [
+    { num: 1, label: "1. Ürüne Tıkla", active: phase === 0, done: phase >= 1 },
+    { num: 2, label: "Sepete Eklendi", active: phase === 1, done: phase >= 2 },
+    { num: 3, label: "Yarı Fiyatına Geçer", active: phase === 2 || phase === 3, done: phase >= 4 },
+    { num: 4, label: "Anında Kazanç", active: phase === 4, done: false },
+  ];
+
   return (
     <div className="bg-[#F6F6F6] border border-[#E5E7EB] rounded-2xl p-3 sm:p-4 relative overflow-hidden">
-      {/* Üst Bar: Örnek Sepet Etiketi + Durdur/Oynat */}
+      {/* Üst Başlık Bandı: 1 ÜRÜN AL, DİĞER ÜRÜNLER YARI FİYATINA */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#E5E7EB] text-[10px] font-bold text-[#71717A] uppercase tracking-wider">
-            Örnek Sepet Simülasyonu
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#111111] text-white text-[10px] font-extrabold tracking-wide">
+            <Sparkles className="w-3 h-3 text-amber-300" />
+            1 ÜRÜN AL, DİĞER ÜRÜNLER YARI FİYATINA!
           </span>
           {unlocked && (
             <motion.span
-              initial={{ opacity: 0, scale: 0.9 }}
+              initial={{ opacity: 0, scale: 0.85 }}
               animate={{ opacity: 1, scale: 1 }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#15803D] text-white text-[10px] font-extrabold tracking-wide"
             >
               <LockOpen className="w-3 h-3" />
-              İNDİRİMLER AÇILDI!
+              YARI FİYAT AÇILDI
             </motion.span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#111111] text-white text-[10px] font-bold">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <motion.div
+            key={phase >= 4 ? "c3" : phase >= 1 ? "c1" : "c0"}
+            initial={{ scale: 0.85 }}
+            animate={{ scale: 1 }}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+              addedFirst ? "bg-[#15803D] text-white" : "bg-[#111111] text-white"
+            }`}
+          >
             <ShoppingBag className="w-3 h-3" />
             <span>{phase >= 4 ? 3 : phase >= 1 ? 1 : 0}</span>
-          </div>
+          </motion.div>
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
             aria-label={paused ? "Animasyonu Oynat" : "Animasyonu Durdur"}
-            className="w-6 h-6 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center text-[#111111] hover:bg-neutral-100 transition"
+            className="w-6 h-6 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center text-[#111111] hover:bg-neutral-100 transition cursor-pointer"
           >
             {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
           </button>
         </div>
       </div>
 
-      {/* 3 Ürün Kartı Yan Yana (Sabit yükseklik — CLS = 0) */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {demoCards.map((card) => {
-          const isLockedCard = !card.isStarter && !unlocked;
-          const isDroppedCard = !card.isStarter && pricesDropped;
-          const isClickedFirst = card.isStarter && phase >= 1;
+      {/* 3 Ürün Kartı + Canlı Popup Katmanı */}
+      <div className="relative">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          {demoCards.map((card) => {
+            const isLockedCard = !card.isStarter && !unlocked;
+            const isDroppedCard = !card.isStarter && pricesDropped;
+            const isClickedFirst = card.isStarter && addedFirst;
 
-          return (
-            <motion.div
-              key={card.id}
-              onClick={() => setQuickViewProductId(card.id)}
-              initial={{ opacity: 0.9, y: 4 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                scale: isClickedFirst && phase === 1 ? 0.97 : 1,
-              }}
-              transition={{ duration: 0.35 }}
-              className={`bg-white rounded-xl border overflow-hidden flex flex-col transition-colors duration-300 cursor-pointer ${
-                isClickedFirst
-                  ? "border-[#111111] ring-1 ring-[#111111]"
-                  : isDroppedCard
-                    ? "border-[#15803D] ring-1 ring-[#15803D]/30"
-                    : "border-[#E5E7EB]"
-              }`}
-            >
-              <div className="relative aspect-[3/4] bg-[#F6F6F6] overflow-hidden">
-                <Image
-                  src={card.img}
-                  alt={card.name}
-                  fill
-                  sizes="(max-width: 640px) 30vw, 180px"
-                  priority
-                  className="object-cover"
-                />
+            return (
+              <motion.div
+                key={card.id}
+                onClick={() => setQuickViewProductId(card.id)}
+                animate={{
+                  scale:
+                    (card.isStarter && phase === 1) || (!card.isStarter && phase === 3)
+                      ? 1.02
+                      : 1,
+                }}
+                transition={{ duration: 0.3 }}
+                className={`bg-white rounded-xl border overflow-hidden flex flex-col transition-all duration-300 cursor-pointer relative ${
+                  isClickedFirst
+                    ? "border-[#111111] ring-2 ring-[#111111]/80 shadow-md"
+                    : isDroppedCard
+                      ? "border-[#15803D] ring-2 ring-[#15803D]/50 shadow-md"
+                      : "border-[#E5E7EB]"
+                }`}
+              >
+                <div className="relative aspect-[3/4] bg-[#F6F6F6] overflow-hidden">
+                  <Image
+                    src={card.img}
+                    alt={card.name}
+                    fill
+                    sizes="(max-width: 640px) 30vw, 180px"
+                    priority
+                    className="object-cover"
+                  />
 
-                {/* Sol Üst Durum Rozeti */}
-                <div className="absolute top-1.5 left-1.5 z-10">
-                  {card.isStarter ? (
-                    <span
-                      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
-                        isClickedFirst
-                          ? "bg-[#15803D] text-white"
-                          : "bg-[#111111]/90 text-white"
-                      }`}
-                    >
-                      {isClickedFirst ? <Check className="w-2.5 h-2.5" /> : null}
-                      {isClickedFirst ? "SEPETTE" : "1. ÜRÜN"}
-                    </span>
-                  ) : isLockedCard ? (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#B45309] text-white text-[9px] font-extrabold">
-                      <Lock className="w-2.5 h-2.5" />
-                      KİLİTLİ
-                    </span>
-                  ) : (
-                    <motion.span
-                      initial={{ scale: 0.7 }}
-                      animate={{ scale: 1 }}
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[9px] font-extrabold"
-                    >
-                      <LockOpen className="w-2.5 h-2.5" />
-                      -%{card.discountPct}
-                    </motion.span>
-                  )}
-                </div>
-
-                {/* 1. Üründe İmleç Efekti */}
-                {card.isStarter && phase === 1 && (
-                  <motion.div
-                    initial={{ opacity: 0, x: 18, y: 18 }}
-                    animate={{ opacity: 1, x: 0, y: 0 }}
-                    className="absolute bottom-2 right-2 z-20 w-7 h-7 rounded-full bg-[#111111] text-white shadow-lg flex items-center justify-center"
-                  >
-                    <MousePointerClick className="w-3.5 h-3.5" />
-                  </motion.div>
-                )}
-              </div>
-
-              {/* Kart Altı: İsim + Fiyat Değişimi */}
-              <div className="p-2 flex flex-col justify-between flex-1">
-                <div className="text-[10.5px] sm:text-xs font-bold text-[#111111] truncate">
-                  {card.name}
-                </div>
-
-                <div className="mt-1 min-h-[30px] flex flex-col justify-center">
-                  {card.isStarter ? (
-                    <>
-                      <span className="text-xs sm:text-sm font-extrabold text-[#111111] tabular-nums">
-                        {formatTRY(card.regular)}
-                      </span>
-                      <span className="text-[9px] font-semibold text-[#71717A]">
-                        {isClickedFirst ? "İndirimleri açtı ✓" : "Normal fiyat"}
-                      </span>
-                    </>
-                  ) : isDroppedCard ? (
-                    <>
-                      <span className="text-[10px] text-[#71717A] line-through tabular-nums leading-none">
-                        {formatTRY(card.regular)}
-                      </span>
-                      <motion.span
-                        initial={{ scale: 0.85, opacity: 0.5 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        className="text-xs sm:text-sm font-extrabold text-[#15803D] tabular-nums leading-tight"
+                  {/* Sol Üst Durum Rozeti */}
+                  <div className="absolute top-1.5 left-1.5 z-10">
+                    {card.isStarter ? (
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold shadow-xs ${
+                          isClickedFirst
+                            ? "bg-[#15803D] text-white"
+                            : "bg-[#111111]/90 text-white"
+                        }`}
                       >
-                        {formatTRY(card.discounted)}
+                        {isClickedFirst ? <Check className="w-2.5 h-2.5" /> : null}
+                        {isClickedFirst ? "EKLENDİ ✓" : "1. ÜRÜN"}
+                      </span>
+                    ) : isLockedCard ? (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#B45309] text-white text-[9px] font-extrabold shadow-xs">
+                        <Lock className="w-2.5 h-2.5" />
+                        KİLİTLİ
+                      </span>
+                    ) : (
+                      <motion.span
+                        initial={{ scale: 0.65 }}
+                        animate={{ scale: 1 }}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[9px] font-extrabold shadow-xs"
+                      >
+                        <LockOpen className="w-2.5 h-2.5" />
+                        YARI FİYATI
                       </motion.span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-xs sm:text-sm font-extrabold text-[#111111] tabular-nums leading-tight">
-                        {formatTRY(card.regular)}
+                    )}
+                  </div>
+
+                  {/* Adım 0: 1. Ürüne Doğru Gelen İmleç + "Tıkla & Ekle" Balonu */}
+                  {card.isStarter && phase === 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, x: 24, y: 24 }}
+                      animate={{ opacity: 1, x: 0, y: 0 }}
+                      transition={{ duration: 0.5 }}
+                      className="absolute inset-x-1.5 bottom-2 z-20 flex items-center justify-center"
+                    >
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#111111]/95 text-white text-[9.5px] font-extrabold shadow-lg">
+                        <MousePointerClick className="w-3 h-3 text-amber-300" />
+                        SEPETE EKLE
                       </span>
-                      <span className="text-[9px] font-bold text-[#B45309] leading-none">
-                        Açılınca {formatTRY(card.discounted)}
-                      </span>
-                    </>
+                    </motion.div>
+                  )}
+
+                  {/* Adım 1: 1. Ürüne Tıklandı -> "SEPETE EKLENDİ!" Popup Balonu */}
+                  {card.isStarter && phase === 1 && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.75, y: 8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      className="absolute inset-x-1.5 bottom-2 z-20 rounded-lg bg-[#15803D] text-white px-2 py-1.5 text-center shadow-xl border border-emerald-300"
+                    >
+                      <div className="flex items-center justify-center gap-1 text-[9.5px] font-black">
+                        <Check className="w-3 h-3" />
+                        SEPETE EKLENDİ!
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {/* Adım 3-4: 2. ve 3. Ürünlerde Anında İndirimli Fiyat Etiketi */}
+                  {!card.isStarter && isDroppedCard && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="absolute inset-x-1.5 bottom-2 z-20 rounded-lg bg-[#15803D]/95 text-white px-1.5 py-1 text-center shadow-lg"
+                    >
+                      <div className="text-[9px] font-black tracking-wide">
+                        {phase === 4 ? "✓ YARI FİYATLA SEPETTE" : `-%${card.discountPct} İNDİRİMLİ!`}
+                      </div>
+                    </motion.div>
                   )}
                 </div>
+
+                {/* Kart Altı: İsim + Canlı Fiyat Değişimi */}
+                <div className="p-2 flex flex-col justify-between flex-1">
+                  <div className="text-[10.5px] sm:text-xs font-bold text-[#111111] truncate">
+                    {card.name}
+                  </div>
+
+                  <div className="mt-1 min-h-[32px] flex flex-col justify-center">
+                    {card.isStarter ? (
+                      <>
+                        <span className="text-xs sm:text-sm font-extrabold text-[#111111] tabular-nums">
+                          {formatTRY(card.regular)}
+                        </span>
+                        <span className="text-[9px] font-bold text-[#15803D]">
+                          {isClickedFirst ? "Sepete eklendi ✓" : "İlk ürün normal fiyat"}
+                        </span>
+                      </>
+                    ) : isDroppedCard ? (
+                      <>
+                        <span className="text-[10px] text-[#71717A] line-through tabular-nums leading-none">
+                          {formatTRY(card.regular)}
+                        </span>
+                        <motion.span
+                          initial={{ scale: 0.78, opacity: 0.4 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          className="text-xs sm:text-sm font-black text-[#15803D] tabular-nums leading-tight"
+                        >
+                          {formatTRY(card.discounted)}
+                        </motion.span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-xs sm:text-sm font-extrabold text-[#111111] tabular-nums leading-tight">
+                          {formatTRY(card.regular)}
+                        </span>
+                        <span className="text-[9px] font-bold text-[#B45309] leading-none">
+                          Yarı fiyat: {formatTRY(card.discounted)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+
+        {/* Adım 2 Merkez Popup: "1 ÜRÜN AL, DİĞER ÜRÜNLER YARI FİYATINA!" */}
+        {showUnlockPopup && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.88, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-30 flex items-center justify-center p-3 bg-black/35 backdrop-blur-[1.5px] rounded-xl pointer-events-none"
+          >
+            <div className="bg-white border-2 border-[#15803D] rounded-2xl px-4 py-3.5 shadow-2xl text-center max-w-[310px] space-y-1.5">
+              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#15803D] text-[10px] font-black uppercase tracking-wider">
+                <LockOpen className="w-3 h-3" />
+                1. Ürün Sepete Eklendi!
               </div>
-            </motion.div>
-          );
-        })}
+              <div className="text-xs sm:text-sm font-black text-[#111111] leading-snug">
+                1 ÜRÜN AL, DİĞER ÜRÜNLER YARI FİYATINA!
+              </div>
+              <div className="text-[10.5px] font-semibold text-[#15803D]">
+                Diğer tüm ürünler anında indirimli fiyata geçiyor...
+              </div>
+            </div>
+          </motion.div>
+        )}
       </div>
 
-      {/* Alt Örnek Kazanç Şeridi (Sabit yükseklik — CLS = 0) */}
-      <div className="mt-2.5 min-h-[44px] rounded-xl bg-white border border-[#E5E7EB] px-3 py-2 flex items-center justify-between gap-2">
+      {/* 4 Adımlı Mini Senaryo İlerleme Göstergesi */}
+      <div className="mt-2 grid grid-cols-4 gap-1">
+        {stepLabels.map((st) => (
+          <div
+            key={st.num}
+            className={`px-1.5 py-1 rounded-lg text-center text-[9px] font-extrabold transition-colors truncate ${
+              st.active
+                ? "bg-[#111111] text-white"
+                : st.done
+                  ? "bg-emerald-100 text-[#15803D]"
+                  : "bg-white text-[#71717A] border border-[#E5E7EB]"
+            }`}
+          >
+            {st.num}. {st.label}
+          </div>
+        ))}
+      </div>
+
+      {/* Alt Örnek Kazanç Şeridi */}
+      <div className="mt-2 min-h-[42px] rounded-xl bg-white border border-[#E5E7EB] px-3 py-2 flex items-center justify-between gap-2">
         {showTotal ? (
           <motion.div
             initial={{ opacity: 0, y: 4 }}
@@ -362,15 +449,15 @@ function InteractiveCampaignDemo() {
           </motion.div>
         ) : (
           <div className="w-full flex items-center justify-between text-[11px] text-[#71717A]">
-            <span className="truncate pr-2">
-              {phase === 0 && "1. uygun ürünü sepete ekle..."}
+            <span className="truncate pr-2 font-medium">
+              {phase === 0 && "1. ürüne tıkla ve sepete ekle..."}
               {phase === 1 &&
-                `${starterCard.name} (${formatTRY(starterCard.regular)}) örnek sepete eklendi`}
-              {phase === 2 && "Tüm fırsat ürünlerinin indirim kilidi açılıyor!"}
-              {phase === 3 && "2. ve 3. ürün anında indirimli fiyata düştü!"}
+                `✓ ${starterCard.name} sepete eklendi!`}
+              {phase === 2 && "🔓 1 Ürün Al, Diğer Ürünler Yarı Fiyatına açıldı!"}
+              {phase === 3 && "⚡ Diğer ürünler anında yarı fiyatına düştü!"}
             </span>
-            <span className="font-bold text-[#111111] tabular-nums">
-              {phase < 2 ? "Kilitli" : "Açık ✓"}
+            <span className="font-extrabold text-[#111111] tabular-nums shrink-0">
+              {phase < 2 ? "Kilitli" : "Yarı Fiyat ✓"}
             </span>
           </div>
         )}
