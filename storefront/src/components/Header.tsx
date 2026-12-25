@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Menu, Search, ShoppingBag, X } from "lucide-react";
+import Link from "next/link";
+import { Menu, Search, ShoppingBag, User, X } from "lucide-react";
 import { ModaskopLogo } from "./BrandLogo";
 import { useShopStore, hydrateCartItems } from "@/store/useShopStore";
 import { MOCK_PRODUCTS } from "@/data/products";
@@ -135,8 +136,8 @@ export function Header({
             ))}
           </nav>
 
-          {/* Sağ: Arama & Sepet */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Sağ: Arama, Hesabım & Sepet */}
+          <div className="flex items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
@@ -145,6 +146,15 @@ export function Header({
             >
               {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
             </button>
+
+            <Link
+              href="/hesabim"
+              aria-label="Hesabım ve Siparişlerim"
+              title="Hesabım / Siparişlerim"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[#111111] hover:bg-[#F6F6F6] transition"
+            >
+              <User className="w-5 h-5" />
+            </Link>
 
             <button
               type="button"
@@ -291,10 +301,17 @@ export function Header({
             })}
           </nav>
 
-          {/* Alt Bilgi */}
-          <div className="px-4 py-3.5 border-t border-[#E5E7EB] bg-[#FAFAFA] text-[11px] text-[#71717A] flex items-center justify-between shrink-0 pb-safe">
-            <span className="font-extrabold text-[#111111]">BİRİNİ SEÇ, İNDİRİMLERİ AÇ!</span>
-            <span>Şeffaf Kargo • 14 Gün İade</span>
+          {/* Alt Bilgi & Hesabım Giriş */}
+          <div className="px-4 py-3.5 border-t border-[#E5E7EB] bg-[#FAFAFA] flex items-center justify-between gap-2 shrink-0 pb-safe">
+            <Link
+              href="/hesabim"
+              onClick={() => setMobileMenuOpen(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#111111] text-white text-xs font-extrabold"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Hesabım / Siparişlerim</span>
+            </Link>
+            <span className="text-[11px] text-[#71717A]">Şeffaf Kargo • 14 Gün İade</span>
           </div>
         </div>
       )}

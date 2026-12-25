@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -68,6 +69,7 @@ export function CheckoutModal({
     bank_transfer: boolean;
   };
 } = {}) {
+  const router = useRouter();
   const open = useShopStore((s) => s.checkoutOpen);
   const setOpen = useShopStore((s) => s.setCheckoutOpen);
   const cart = useShopStore((s) => s.cart);
@@ -298,9 +300,12 @@ export function CheckoutModal({
         });
       }
 
-      setLastOrderNumber(createdOrder?.orderNumber || "MSK-OK");
+      const orderNo = createdOrder?.orderNumber || "MSK-OK";
       setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
       clearCart();
+      setLastOrderNumber(null);
+      setOpen(false);
+      router.push(`/hesabim?yeniSiparis=${encodeURIComponent(orderNo)}`);
     } catch {
       setSubmitError("Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.");
     } finally {

@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createOrderAtomic, type CreateOrderInput } from "@/lib/server-db"
 import { sendModaskopMetaCapi } from "@/lib/meta-capi"
+import {
+  CUSTOMER_SESSION_COOKIE,
+  CUSTOMER_SESSION_TTL_SEC,
+  createCustomerSession,
+  toPublicCustomer,
+  upsertCustomerFromOrder,
+} from "@/lib/customer-auth"
 
 export const dynamic = "force-dynamic"
 
@@ -95,11 +102,20 @@ export async function POST(req: NextRequest) {
         }
       : null
 
-    return NextResponse.json(
+    // Auto-create / update customer account by phone & issue session cookie
+    const customerAccount = result.order
+      ? upsertCustomerFromOrder(result.order.customer)
+      : null
+    const customerSessionToken = customerAccount
+      ? createCustomerSession(customerAccount.phone)
+      : null
+
+    const response = NextResponse.json(
       {
         order: safeOrder,
         eventId: purchaseEventId,
         duplicate: Boolean(result.duplicate),
+        customerAccount: customerAccount ? toPublicCustomer(customerAccount) : null,
         paytrMode:
           body.paymentMethod === "paytr_online"
             ? process.env.PAYTR_MERCHANT_ID
@@ -109,6 +125,18 @@ export async function POST(req: NextRequest) {
       },
       { status: result.status, headers: { "Cache-Control": "no-store" } }
     )
+
+    if (customerSessionToken) {
+      response.cookies.set(CUSTOMER_SESSION_COOKIE, customerSessionToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: CUSTOMER_SESSION_TTL_SEC,
+      })
+    }
+
+    return response
   } catch {
     return NextResponse.json(
       { error: "Sipariş oluşturma sırasında beklenmeyen bir hata oluştu." },
