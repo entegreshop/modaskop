@@ -34,8 +34,10 @@ import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
 export function ModaskopStorefront({
   initialView = "catalog",
+  initialProductId,
 }: {
   initialView?: "catalog" | "cart" | "checkout" | "thank-you";
+  initialProductId?: string;
 } = {}) {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -65,7 +67,9 @@ export function ModaskopStorefront({
   const lastOrderNumber = useShopStore((s) => s.lastOrderNumber);
 
   useEffect(() => {
-    if (initialView === "cart") {
+    if (initialProductId) {
+      setQuickViewProductId(initialProductId);
+    } else if (initialView === "cart") {
       setCartDrawerOpen(true);
     } else if (initialView === "checkout") {
       setCheckoutOpen(true);
@@ -75,12 +79,21 @@ export function ModaskopStorefront({
       if (ord) setLastOrderNumber(ord);
       setCheckoutOpen(true);
     }
-  }, [initialView, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
+  }, [initialProductId, initialView, setQuickViewProductId, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
 
   // Real URL synchronization (/urun/[slug], /sepet, /odeme, /tesekkurler, /)
+  // Never strip ?fbclid / ?utm_* query parameters on landing page!
+  const initialProductAppliedRef = React.useRef(!initialProductId);
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (window.location.pathname.startsWith("/hesabim")) return;
+    if (initialProductId && !initialProductAppliedRef.current) {
+      if (quickViewProductId === initialProductId) {
+        initialProductAppliedRef.current = true;
+      } else {
+        return;
+      }
+    }
     let targetPath = "/";
     if (checkoutOpen) {
       targetPath = lastOrderNumber
@@ -92,11 +105,11 @@ export function ModaskopStorefront({
       const prod = liveProducts.find((p) => p.id === quickViewProductId);
       if (prod?.slug) targetPath = `/urun/${prod.slug}`;
     }
-    const current = window.location.pathname + window.location.search;
-    if (current !== targetPath) {
+    const targetPathname = targetPath.split("?")[0];
+    if (window.location.pathname !== targetPathname) {
       window.history.pushState({ modaskopView: targetPath }, "", targetPath);
     }
-  }, [checkoutOpen, cartDrawerOpen, quickViewProductId, lastOrderNumber, liveProducts]);
+  }, [initialProductId, checkoutOpen, cartDrawerOpen, quickViewProductId, lastOrderNumber, liveProducts]);
 
   // Browser back button support
   useEffect(() => {

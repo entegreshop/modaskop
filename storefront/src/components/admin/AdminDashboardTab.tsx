@@ -282,6 +282,7 @@ export function AdminDashboardTab({
     const carts = uniqueSessionsFor(
       (n) => n === "AddToCart" || n === "CampaignUnlocked"
     )
+    const totalAddToCartEvents = periodEvents.filter((e) => e.eventName === "AddToCart").length
     const checkouts = uniqueSessionsFor((n) => n === "InitiateCheckout")
     const shippingInfo = uniqueSessionsFor(
       (n) => n === "AddShippingInfo" || n === "AddPaymentInfo"
@@ -445,6 +446,7 @@ export function AdminDashboardTab({
       desktopPct,
       visitors,
       carts,
+      totalAddToCartEvents,
       checkouts,
       shippingInfo,
       purchases,
@@ -484,7 +486,10 @@ export function AdminDashboardTab({
       showPct: false,
     },
     {
-      label: "Oluşturulan Sepetler",
+      label:
+        stats.totalAddToCartEvents > stats.carts
+          ? `Oluşturulan Sepetler (${stats.totalAddToCartEvents} Ürün Ekleme)`
+          : "Oluşturulan Sepetler",
       count: stats.carts,
       pct: stats.visitors > 0 ? Math.min(100, (stats.carts / stats.visitors) * 100) : 0,
       showPct: true,
