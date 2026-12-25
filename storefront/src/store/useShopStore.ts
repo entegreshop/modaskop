@@ -35,6 +35,7 @@ interface ShopState {
   cartDrawerOpen: boolean;
   checkoutOpen: boolean;
   quickViewProductId: string | null;
+  quickViewReturnToCart: boolean;
   showUnlockCelebration: boolean;
   lastOrderNumber: string | null;
 
@@ -55,7 +56,7 @@ interface ShopState {
   toggleFavorite: (productId: string) => void;
   setCartDrawerOpen: (open: boolean) => void;
   setCheckoutOpen: (open: boolean) => void;
-  setQuickViewProductId: (id: string | null) => void;
+  setQuickViewProductId: (id: string | null, returnToCart?: boolean) => void;
   dismissUnlockCelebration: () => void;
   setLastOrderNumber: (orderNo: string | null) => void;
 }
@@ -95,6 +96,7 @@ export const useShopStore = create<ShopState>()(
       cartDrawerOpen: false,
       checkoutOpen: false,
       quickViewProductId: null,
+      quickViewReturnToCart: false,
       showUnlockCelebration: false,
       lastOrderNumber: null,
 
@@ -206,7 +208,16 @@ export const useShopStore = create<ShopState>()(
 
       setCartDrawerOpen: (cartDrawerOpen) => set({ cartDrawerOpen }),
       setCheckoutOpen: (checkoutOpen) => set({ checkoutOpen }),
-      setQuickViewProductId: (quickViewProductId) => set({ quickViewProductId }),
+      setQuickViewProductId: (quickViewProductId, returnToCart) =>
+        set((state) => ({
+          quickViewProductId,
+          quickViewReturnToCart:
+            quickViewProductId === null
+              ? false
+              : returnToCart !== undefined
+                ? returnToCart
+                : state.quickViewReturnToCart,
+        })),
       dismissUnlockCelebration: () => set({ showUnlockCelebration: false }),
       setLastOrderNumber: (lastOrderNumber) => set({ lastOrderNumber }),
     }),

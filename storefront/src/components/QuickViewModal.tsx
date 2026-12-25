@@ -45,6 +45,7 @@ export function QuickViewModal({
   brandName?: string;
 }) {
   const quickViewProductId = useShopStore((s) => s.quickViewProductId);
+  const quickViewReturnToCart = useShopStore((s) => s.quickViewReturnToCart);
   const setQuickViewProductId = useShopStore((s) => s.setQuickViewProductId);
   const setCartDrawerOpen = useShopStore((s) => s.setCartDrawerOpen);
   const cart = useShopStore((s) => s.cart);
@@ -118,7 +119,12 @@ export function QuickViewModal({
   ).toLocaleUpperCase("tr-TR");
 
   const handleCloseToList = (scrollToCatalog = false) => {
+    const shouldReturnToCart = quickViewReturnToCart;
     setQuickViewProductId(null);
+    if (shouldReturnToCart) {
+      setCartDrawerOpen(true);
+      return;
+    }
     if (scrollToCatalog) {
       setTimeout(() => {
         document.getElementById("catalog-section")?.scrollIntoView({ behavior: "smooth" });
@@ -142,7 +148,7 @@ export function QuickViewModal({
   return (
     <div
       ref={scrollContainerRef}
-      className="fixed inset-0 z-50 bg-white overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-[60] bg-white overflow-y-auto overscroll-contain"
     >
       {/* Üst Sabit Navigasyon Barı */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E5E7EB]">
@@ -153,7 +159,7 @@ export function QuickViewModal({
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#111111] hover:text-[#1565c0] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Ürünlere Dön</span>
+            <span>{quickViewReturnToCart ? "Sepete Dön" : "Ürünlere Dön"}</span>
           </button>
 
           <button

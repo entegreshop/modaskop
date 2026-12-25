@@ -37,6 +37,7 @@ export function CartDrawer({
   const open = useShopStore((s) => s.cartDrawerOpen);
   const setOpen = useShopStore((s) => s.setCartDrawerOpen);
   const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
+  const setQuickViewProductId = useShopStore((s) => s.setQuickViewProductId);
   const cart = useShopStore((s) => s.cart);
   const selectedSizes = useShopStore((s) => s.selectedSizes);
   const updateQuantity = useShopStore((s) => s.updateQuantity);
@@ -116,18 +117,8 @@ export function CartDrawer({
   };
 
   const handleCrossSellAdd = (prodId: string) => {
-    const prod = MOCK_PRODUCTS.find((p) => p.id === prodId);
-    if (!prod) return;
-    const avail = prod.variants.filter((v) => v.stock > 0);
-    const chosen =
-      (selectedSizes.length > 0
-        ? avail.find((v) => selectedSizes.includes(v.size))
-        : null) || avail[0];
-    if (!chosen) return;
-    const res = addToCart(prod, chosen.id, MOCK_PRODUCTS);
-    if (res.ok) {
-      onToast(`${prod.title} (${chosen.size}) sepete eklendi.`);
-    }
+    setOpen(false);
+    setQuickViewProductId(prodId, true);
   };
 
   return (
@@ -308,7 +299,11 @@ export function CartDrawer({
                           key={p.id}
                           className="w-[132px] shrink-0 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] overflow-hidden flex flex-col justify-between"
                         >
-                          <div className="relative aspect-[3/4] bg-white">
+                          <button
+                            type="button"
+                            onClick={() => handleCrossSellAdd(p.id)}
+                            className="relative aspect-[3/4] bg-white w-full cursor-pointer"
+                          >
                             <Image
                               src={p.images[0]}
                               alt={p.title}
@@ -319,11 +314,15 @@ export function CartDrawer({
                             <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[9.5px] font-extrabold">
                               -%{prev.effectiveDiscountPct}
                             </span>
-                          </div>
+                          </button>
                           <div className="p-2 space-y-1.5 bg-white">
-                            <div className="text-[11px] font-bold text-[#111111] line-clamp-1">
+                            <button
+                              type="button"
+                              onClick={() => handleCrossSellAdd(p.id)}
+                              className="text-left text-[11px] font-bold text-[#111111] line-clamp-1 w-full cursor-pointer"
+                            >
                               {p.title}
-                            </div>
+                            </button>
                             <div className="flex items-baseline gap-1 tabular-nums">
                               <span className="text-[10px] text-[#71717A] line-through">
                                 {formatTRY(prev.regularPriceKurus)}
@@ -335,7 +334,7 @@ export function CartDrawer({
                             <button
                               type="button"
                               onClick={() => handleCrossSellAdd(p.id)}
-                              className="w-full h-7 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold"
+                              className="w-full h-7 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold cursor-pointer"
                             >
                               + SEPETE EKLE
                             </button>
