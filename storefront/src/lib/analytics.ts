@@ -3,6 +3,7 @@
 /**
  * MODASKOP Analytics & Marketing Event Dispatcher
  * - Meta Pixel (fbq) + Conversions API (/api/analytics/capi) with shared event_id deduplication
+ * - Persistent external_id, _fbp, _fbc (including fbclid capture) and SHA-256 PII matching on server
  * - Google Analytics 4 / GTM dataLayer e-commerce + custom campaign events
  * - Strictly isolated from Hero animation clicks (never fire on demo animations)
  * - Uses REAL discounted/paid order values on Purchase (never pre-discount revenue)
@@ -12,6 +13,8 @@ declare global {
   interface Window {
     fbq?: (...args: unknown[]) => void
     dataLayer?: Array<Record<string, unknown>>
+    __mskExtId?: string
+    __mskPvEventId?: string
   }
 }
 
@@ -35,19 +38,77 @@ export type ModaskopEventName =
   | "CampaignCartUpdated"
   | "CampaignPurchase"
 
+export interface TrackContentItem {
+  id: string
+  quantity: number
+  item_price?: number
+}
+
 export interface TrackEventParams {
   eventName: ModaskopEventName
   eventId?: string
   contentIds?: string[]
+  contents?: TrackContentItem[]
   contentType?: "product" | "product_group"
   valueKurus?: number
   numItems?: number
+  orderId?: string
   campaignId?: string
   discountAmountKurus?: number
   campaignStatus?: "locked" | "unlocked"
   size?: string
   searchQuery?: string
+  customerName?: string
+  customerPhone?: string
+  customerEmail?: string
+  city?: string
   isDemoAnimation?: boolean
+  skipBrowserPixel?: boolean
+  skipServerCapi?: boolean
+}
+
+export function getMetaCookie(name: string): string {
+  if (typeof document === "undefined") return ""
+  try {
+    const m = document.cookie.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]*)"))
+    return m ? decodeURIComponent(m[1]) : ""
+  } catch {
+    return ""
+  }
+}
+
+export function getMetaFbc(): string {
+  if (typeof window === "undefined") return ""
+  const fromCookie = getMetaCookie("_fbc")
+  if (fromCookie) return fromCookie
+  try {
+    const fbclid = new URLSearchParams(window.location.search).get("fbclid")
+    if (fbclid) {
+      const val = `fb.1.${Date.now()}.${fbclid}`
+      document.cookie = `_fbc=${encodeURIComponent(val)};path=/;max-age=7776000;SameSite=Lax`
+      return val
+    }
+  } catch {
+    // ignore
+  }
+  return ""
+}
+
+export function getMetaExternalId(): string {
+  if (typeof window === "undefined") return ""
+  if (window.__mskExtId) return window.__mskExtId
+  try {
+    let eid = window.localStorage.getItem("msk_ext_id") || ""
+    if (!eid) {
+      eid = `msk_u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+      window.localStorage.setItem("msk_ext_id", eid)
+    }
+    document.cookie = `msk_ext_id=${encodeURIComponent(eid)};path=/;max-age=31536000;SameSite=Lax`
+    window.__mskExtId = eid
+    return eid
+  } catch {
+    return ""
+  }
 }
 
 function makeEventId(name: string): string {
@@ -97,7 +158,12 @@ function detectTrafficSource(): string {
     const ref = (document.referrer || "").toLowerCase()
 
     let detected = ""
-    if (utmSource.includes("instagram") || utmSource === "ig" || ref.includes("instagram.com") || ref.includes("l.instagram.com")) {
+    if (
+      utmSource.includes("instagram") ||
+      utmSource === "ig" ||
+      ref.includes("instagram.com") ||
+      ref.includes("l.instagram.com")
+    ) {
       detected = "Instagram"
     } else if (
       utmSource.includes("facebook") ||
@@ -144,6 +210,11 @@ const STANDARD_META_EVENTS = new Set<string>([
   "Purchase",
 ])
 
+const CUSTOM_META_FUNNEL_EVENTS = new Set<string>([
+  "ViewCart",
+  "AddShippingInfo",
+])
+
 export function trackModaskopEvent(params: TrackEventParams): string | null {
   // CRITICAL: Hero animation clicks MUST NEVER trigger real ad/analytics events
   if (params.isDemoAnimation) return null
@@ -157,19 +228,28 @@ export function trackModaskopEvent(params: TrackEventParams): string | null {
       ? Number((params.discountAmountKurus / 100).toFixed(2))
       : undefined
 
-  // 1. Meta Pixel (browser side) with shared eventID
-  if (typeof window.fbq === "function") {
-    const metaPayload: Record<string, unknown> = {
-      currency: "TRY",
-      ...(params.contentIds ? { content_ids: params.contentIds } : {}),
-      ...(params.contentType ? { content_type: params.contentType } : {}),
-      ...(valueTL !== undefined ? { value: valueTL } : {}),
-      ...(params.numItems !== undefined ? { num_items: params.numItems } : {}),
-      ...(params.campaignId ? { campaign_id: params.campaignId } : {}),
-      ...(discountTL !== undefined ? { discount_amount: discountTL } : {}),
-      ...(params.campaignStatus ? { campaign_status: params.campaignStatus } : {}),
-      ...(params.size ? { size: params.size } : {}),
+  // 1. Meta Pixel (browser side) with shared eventID — only for real funnel events
+  if (
+    !params.skipBrowserPixel &&
+    typeof window.fbq === "function" &&
+    (STANDARD_META_EVENTS.has(params.eventName) || CUSTOM_META_FUNNEL_EVENTS.has(params.eventName))
+  ) {
+    const metaPayload: Record<string, unknown> = {}
+    if (params.eventName !== "PageView") {
+      metaPayload.currency = "TRY"
     }
+    if (params.contentIds && params.contentIds.length > 0) {
+      metaPayload.content_ids = params.contentIds
+      metaPayload.content_type = params.contentType || "product"
+    }
+    if (params.contents && params.contents.length > 0) {
+      metaPayload.contents = params.contents
+    }
+    if (valueTL !== undefined) metaPayload.value = valueTL
+    if (params.numItems !== undefined) metaPayload.num_items = params.numItems
+    if (params.orderId) metaPayload.order_id = params.orderId
+    if (params.size) metaPayload.size = params.size
+
     const method = STANDARD_META_EVENTS.has(params.eventName) ? "track" : "trackCustom"
     window.fbq(method, params.eventName, metaPayload, { eventID: eventId })
   }
@@ -203,25 +283,48 @@ export function trackModaskopEvent(params: TrackEventParams): string | null {
   })
 
   // 3. Server-side CAPI & real funnel recorder (non-blocking)
-  fetch("/api/analytics/capi", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    keepalive: true,
-    body: JSON.stringify({
-      eventName: params.eventName,
-      eventId,
-      valueKurus: params.valueKurus,
-      productId: params.contentIds?.[0],
-      size: params.size,
-      campaignStatus: params.campaignStatus,
-      sourceUrl: window.location.href,
-      sessionId: getVisitorSessionId(),
-      device: detectDeviceType(),
-      source: detectTrafficSource(),
-    }),
-  }).catch(() => {
-    // Analytics must never block UX
+  const bodyStr = JSON.stringify({
+    eventName: params.eventName,
+    eventId,
+    valueKurus: params.valueKurus,
+    productId: params.contentIds?.[0],
+    contentIds: params.contentIds,
+    contents: params.contents,
+    numItems: params.numItems,
+    orderId: params.orderId,
+    size: params.size,
+    campaignStatus: params.campaignStatus,
+    sourceUrl: window.location.href,
+    sessionId: getVisitorSessionId(),
+    device: detectDeviceType(),
+    source: detectTrafficSource(),
+    externalId: getMetaExternalId(),
+    fbp: getMetaCookie("_fbp"),
+    fbc: getMetaFbc(),
+    customerName: params.customerName,
+    customerPhone: params.customerPhone,
+    customerEmail: params.customerEmail,
+    city: params.city,
+    skipMetaForward: params.skipServerCapi === true,
   })
+
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const blob = new Blob([bodyStr], { type: "application/json" })
+      navigator.sendBeacon("/api/analytics/capi", blob)
+    } else {
+      fetch("/api/analytics/capi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: bodyStr,
+      }).catch(() => {
+        // Analytics must never block UX
+      })
+    }
+  } catch {
+    // Analytics must never block UX
+  }
 
   return eventId
 }

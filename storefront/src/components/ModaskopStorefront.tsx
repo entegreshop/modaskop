@@ -151,8 +151,12 @@ export function ModaskopStorefront({
         // Fallback to initial seeded catalog
       });
 
+    const headPvEventId =
+      typeof window !== "undefined" ? window.__mskPvEventId : undefined;
     trackModaskopEvent({
       eventName: "PageView",
+      eventId: headPvEventId,
+      skipBrowserPixel: Boolean(headPvEventId),
       campaignId: DEFAULT_CAMPAIGN_CONFIG.id,
     });
 

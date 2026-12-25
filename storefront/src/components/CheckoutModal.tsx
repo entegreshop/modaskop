@@ -23,7 +23,12 @@ import {
 import { MOCK_PRODUCTS } from "@/data/products";
 import { TURKEY_CITIES, TURKEY_CITY_NAMES } from "@/data/turkey-cities";
 import { formatTRY } from "@/lib/format";
-import { trackModaskopEvent } from "@/lib/analytics";
+import {
+  getMetaCookie,
+  getMetaExternalId,
+  getMetaFbc,
+  trackModaskopEvent,
+} from "@/lib/analytics";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
 const checkoutSchema = z.object({
@@ -175,16 +180,35 @@ export function CheckoutModal({
   }, [open]);
 
   const addressValue = watch("address");
+  const fullNameValue = watch("fullName");
+  const phoneValue = watch("phone");
+  const emailValue = watch("email");
+
+  const metaContents = useMemo(
+    () =>
+      pricing.lines.map((line) => ({
+        id: line.productId,
+        quantity: line.quantity,
+        item_price: Number((line.lineFinalTotalKurus / Math.max(1, line.quantity) / 100).toFixed(2)),
+      })),
+    [pricing.lines]
+  );
+
   useEffect(() => {
     if (open && !lastOrderNumber && addressValue && addressValue.trim().length >= 5 && !shippingTrackedRef.current) {
       shippingTrackedRef.current = true;
       trackModaskopEvent({
         eventName: "AddShippingInfo",
         contentIds: cart.map((c) => c.productId),
+        contents: metaContents,
         contentType: "product",
         valueKurus: grandTotalKurus,
         numItems: pricing.totalQuantity,
         campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+        customerName: fullNameValue?.trim() || undefined,
+        customerPhone: phoneValue?.trim() || undefined,
+        customerEmail: emailValue?.trim() || undefined,
+        city: selectedCity || undefined,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,10 +220,15 @@ export function CheckoutModal({
       trackModaskopEvent({
         eventName: "AddPaymentInfo",
         contentIds: cart.map((c) => c.productId),
+        contents: metaContents,
         contentType: "product",
         valueKurus: grandTotalKurus,
         numItems: pricing.totalQuantity,
         campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+        customerName: fullNameValue?.trim() || undefined,
+        customerPhone: phoneValue?.trim() || undefined,
+        customerEmail: emailValue?.trim() || undefined,
+        city: selectedCity || undefined,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -212,11 +241,17 @@ export function CheckoutModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const purchaseEventId = `msk_pur_${idempotencyKey}`;
       const res = await fetch("/api/store/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           idempotencyKey,
+          eventId: purchaseEventId,
+          eventSourceUrl: typeof window !== "undefined" ? window.location.href : "https://modaskop.com/odeme",
+          externalId: getMetaExternalId(),
+          fbp: getMetaCookie("_fbp"),
+          fbc: getMetaFbc(),
           paymentMethod: values.paymentMethod,
           customer: {
             fullName: values.fullName.trim(),
@@ -243,16 +278,25 @@ export function CheckoutModal({
       }
 
       const createdOrder = data.order;
-      trackModaskopEvent({
-        eventName: "Purchase",
-        eventId: `purchase_${createdOrder?.id || idempotencyKey}`,
-        contentIds: cart.map((c) => c.productId),
-        contentType: "product",
-        valueKurus: createdOrder?.pricing?.grandTotalKurus ?? grandTotalKurus,
-        discountAmountKurus: createdOrder?.pricing?.campaignDiscountKurus ?? pricing.totalSavingsKurus,
-        numItems: pricing.totalQuantity,
-        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
-      });
+      if (!data.duplicate) {
+        trackModaskopEvent({
+          eventName: "Purchase",
+          eventId: data.eventId || purchaseEventId,
+          skipServerCapi: true,
+          contentIds: cart.map((c) => c.productId),
+          contents: metaContents,
+          contentType: "product",
+          valueKurus: createdOrder?.pricing?.grandTotalKurus ?? grandTotalKurus,
+          discountAmountKurus: createdOrder?.pricing?.campaignDiscountKurus ?? pricing.totalSavingsKurus,
+          numItems: pricing.totalQuantity,
+          orderId: createdOrder?.orderNumber || createdOrder?.id,
+          campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+          customerName: values.fullName.trim(),
+          customerPhone: values.phone.trim(),
+          customerEmail: values.email?.trim() || undefined,
+          city: values.city,
+        });
+      }
 
       setLastOrderNumber(createdOrder?.orderNumber || "MSK-OK");
       setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);

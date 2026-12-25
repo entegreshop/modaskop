@@ -1,14 +1,15 @@
 import crypto from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { readDb, writeDb } from "@/lib/server-db"
+import { sendModaskopMetaCapi, type MetaCapiContentItem } from "@/lib/meta-capi"
 
 export const dynamic = "force-dynamic"
 
 /**
  * POST /api/analytics/capi
  * 1. Deduplicates events by eventId and records real funnel telemetry in server DB.
- * 2. When META_PIXEL_ID and META_CAPI_ACCESS_TOKEN are configured in env,
- *    forwards the server-side event to Meta Conversions API with matching event_id.
+ * 2. Forwards real e-commerce funnel events to Meta Conversions API with matching event_id,
+ *    persistent external_id, _fbp/_fbc, IP/UA, and SHA-256 normalized user_data.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -17,11 +18,23 @@ export async function POST(req: NextRequest) {
       eventId: string
       valueKurus?: number
       productId?: string
+      contentIds?: string[]
+      contents?: MetaCapiContentItem[]
+      numItems?: number
+      orderId?: string
       size?: string
       sourceUrl?: string
       sessionId?: string
       device?: "mobile" | "desktop"
       source?: string
+      externalId?: string
+      fbp?: string
+      fbc?: string
+      customerName?: string
+      customerPhone?: string
+      customerEmail?: string
+      city?: string
+      skipMetaForward?: boolean
     }
 
     if (!body?.eventName || !body?.eventId) {
@@ -37,7 +50,7 @@ export async function POST(req: NextRequest) {
         eventName: body.eventName,
         eventId: body.eventId,
         valueKurus: body.valueKurus,
-        productId: body.productId,
+        productId: body.productId || body.contentIds?.[0],
         size: body.size,
         sessionId: body.sessionId,
         device: body.device,
@@ -49,69 +62,45 @@ export async function POST(req: NextRequest) {
       writeDb(db)
     }
 
-    // Live Meta CAPI forwarding (reads from Admin Panel settings first, env as fallback)
-    const integ = db.settings.integrations
-    const pixelId = (integ.metaPixelId || process.env.META_PIXEL_ID || "").trim()
-    const accessToken = (integ.metaCapiToken || process.env.META_CAPI_ACCESS_TOKEN || "").trim()
-    const testEventCode = (integ.metaTestEventCode || process.env.META_TEST_EVENT_CODE || "").trim()
-    const pixelAllowed = integ.metaPixelEnabled !== false
     let forwardedToMeta = false
     let metaError: string | undefined
 
-    if (pixelAllowed && pixelId && accessToken && integ.metaCapiEnabled) {
-      const forwardedFor = req.headers.get("x-forwarded-for") || ""
-      const clientIp =
-        forwardedFor.split(",")[0]?.trim() || req.headers.get("x-real-ip") || undefined
-      const clientUa = req.headers.get("user-agent") || undefined
-      const fbp = req.cookies.get("_fbp")?.value
-      const fbc = req.cookies.get("_fbc")?.value
+    if (!alreadyRecorded && !body.skipMetaForward) {
+      const contentIds =
+        Array.isArray(body.contentIds) && body.contentIds.length > 0
+          ? body.contentIds
+          : body.productId
+            ? [body.productId]
+            : undefined
 
-      const userData: Record<string, string> = {}
-      if (clientIp) userData.client_ip_address = clientIp
-      if (clientUa) userData.client_user_agent = clientUa
-      if (fbp) userData.fbp = fbp
-      if (fbc) userData.fbc = fbc
-
-      const payload = {
-        data: [
-          {
-            event_name: body.eventName,
-            event_time: Math.floor(Date.now() / 1000),
-            event_id: body.eventId,
-            action_source: "website",
-            event_source_url: body.sourceUrl || "https://modaskop.com",
-            user_data: userData,
-            custom_data: {
-              currency: "TRY",
-              ...(body.valueKurus !== undefined
-                ? { value: Number((body.valueKurus / 100).toFixed(2)) }
-                : {}),
-              ...(body.productId
-                ? { content_ids: [body.productId], content_type: "product" }
-                : {}),
-            },
-          },
-        ],
-        ...(testEventCode ? { test_event_code: testEventCode } : {}),
-      }
-
-      const metaRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(accessToken)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }
-      ).catch(() => null)
-
-      forwardedToMeta = Boolean(metaRes && metaRes.ok)
-      if (metaRes && !metaRes.ok) {
-        metaError = `Meta HTTP ${metaRes.status}`
-      }
+      const capiRes = await sendModaskopMetaCapi(req, {
+        eventName: body.eventName,
+        eventId: body.eventId,
+        eventSourceUrl: body.sourceUrl || "https://modaskop.com/",
+        externalId: body.externalId,
+        fbp: body.fbp,
+        fbc: body.fbc,
+        customerName: body.customerName,
+        customerPhone: body.customerPhone,
+        customerEmail: body.customerEmail,
+        city: body.city,
+        valueKurus: body.valueKurus,
+        contentIds,
+        contents: body.contents,
+        numItems: body.numItems,
+        orderId: body.orderId,
+      })
+      forwardedToMeta = capiRes.forwarded
+      metaError = capiRes.error
     }
 
     return NextResponse.json(
-      { ok: true, deduplicated: alreadyRecorded, forwardedToMeta, ...(metaError ? { metaError } : {}) },
+      {
+        ok: true,
+        deduplicated: alreadyRecorded,
+        forwardedToMeta,
+        ...(metaError ? { metaError } : {}),
+      },
       { headers: { "Cache-Control": "no-store" } }
     )
   } catch {
