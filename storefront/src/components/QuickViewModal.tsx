@@ -27,6 +27,7 @@ import { formatTRY } from "@/lib/format";
 import { trackModaskopEvent } from "@/lib/analytics";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 import { ModaskopLogo } from "./BrandLogo";
+import { ProductCard } from "./ProductCard";
 
 export function QuickViewModal({
   onToast,
@@ -464,78 +465,15 @@ export function QuickViewModal({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-              {relatedProducts.map((rel) => {
-                const relPrev = computeProtectedUnitDiscount(rel, campaign);
-                const firstAvail = rel.variants.find((v) => v.stock > 0);
-                return (
-                  <div
-                    key={rel.id}
-                    className="rounded-2xl border border-[#E5E7EB] bg-white overflow-hidden flex flex-col justify-between group"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setQuickViewProductId(rel.id)}
-                      className="text-left cursor-pointer"
-                    >
-                      <div className="relative aspect-[3/4] w-full bg-[#F6F6F6] overflow-hidden">
-                        <Image
-                          src={rel.images[0] || "/products/prod-01.jpg"}
-                          alt={rel.title}
-                          fill
-                          sizes="(max-width: 768px) 50vw, 25vw"
-                          className="object-cover group-hover:scale-105 transition duration-300"
-                        />
-                        {relPrev.discountAllowed && (
-                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[#15803D] text-white text-[10px] font-extrabold">
-                            %{relPrev.effectiveDiscountPct} İNDİRİM
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-3 space-y-1">
-                        <div className="text-[10px] font-bold text-[#71717A] uppercase">
-                          {rel.categoryLabel}
-                        </div>
-                        <div className="text-xs font-bold text-[#111111] line-clamp-2 min-h-[32px]">
-                          {rel.title}
-                        </div>
-                        <div className="flex items-baseline gap-1.5 tabular-nums">
-                          {pricing.campaignActive && relPrev.discountAllowed ? (
-                            <>
-                              <span className="text-[11px] text-[#71717A] line-through">
-                                {formatTRY(relPrev.regularPriceKurus)}
-                              </span>
-                              <span className="text-sm font-extrabold text-[#15803D]">
-                                {formatTRY(relPrev.discountedUnitPriceKurus)}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-sm font-extrabold text-[#111111]">
-                              {formatTRY(relPrev.regularPriceKurus)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                    {firstAvail && (
-                      <div className="px-3 pb-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = addToCart(rel, firstAvail.id, products);
-                            if (res.ok) {
-                              handleCloseToList(true);
-                              onToast(`${rel.title} (${firstAvail.size}) sepete eklendi.`);
-                            }
-                          }}
-                          className="w-full h-9 rounded-xl bg-[#111111] hover:bg-[#222222] text-white text-[11px] font-extrabold cursor-pointer"
-                        >
-                          SEPETE EKLE · {firstAvail.size}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {relatedProducts.map((rel) => (
+                <ProductCard
+                  key={rel.id}
+                  product={rel}
+                  campaignActive={pricing.campaignActive}
+                  cartItems={cartItems}
+                  onToast={onToast}
+                />
+              ))}
             </div>
           </section>
         )}
