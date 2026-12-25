@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -69,7 +68,6 @@ export function CheckoutModal({
     bank_transfer: boolean;
   };
 } = {}) {
-  const router = useRouter();
   const open = useShopStore((s) => s.checkoutOpen);
   const setOpen = useShopStore((s) => s.setCheckoutOpen);
   const cart = useShopStore((s) => s.cart);
@@ -78,6 +76,7 @@ export function CheckoutModal({
   const setLastOrderNumber = useShopStore((s) => s.setLastOrderNumber);
 
   const [submitting, setSubmitting] = useState(false);
+  const [redirectingOrderNo, setRedirectingOrderNo] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(
     () => `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
@@ -303,9 +302,12 @@ export function CheckoutModal({
       const orderNo = createdOrder?.orderNumber || "MSK-OK";
       setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
       clearCart();
-      setLastOrderNumber(null);
-      setOpen(false);
-      router.push(`/hesabim?yeniSiparis=${encodeURIComponent(orderNo)}`);
+      setRedirectingOrderNo(orderNo);
+      // Allow browser Meta Pixel Purchase beacon to flush, then hard-navigate directly to /hesabim
+      // without closing CheckoutModal first (avoids ModaskopStorefront URL-sync resetting to "/")
+      setTimeout(() => {
+        window.location.assign(`/hesabim?yeniSiparis=${encodeURIComponent(orderNo)}`);
+      }, 150);
     } catch {
       setSubmitError("Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.");
     } finally {
@@ -348,8 +350,26 @@ export function CheckoutModal({
           </button>
         </div>
 
-        {/* Sipariş Onay Ekranı */}
-        {lastOrderNumber ? (
+        {/* Sipariş Onay / Yönlendirme Ekranı */}
+        {redirectingOrderNo ? (
+          <div className="p-8 sm:p-12 text-center space-y-4 overflow-y-auto">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#15803D] text-white flex items-center justify-center">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-extrabold text-[#111111]">
+              Siparişiniz Alındı! (#{redirectingOrderNo})
+            </h3>
+            <p className="text-sm text-[#71717A] max-w-md mx-auto">
+              Hesabınız otomatik oluşturuldu. Sipariş takip ve şifre oluşturma ekranına yönlendiriliyorsunuz...
+            </p>
+            <a
+              href={`/hesabim?yeniSiparis=${encodeURIComponent(redirectingOrderNo)}`}
+              className="inline-flex items-center justify-center h-11 px-6 rounded-xl bg-[#111111] text-white text-xs font-extrabold"
+            >
+              SİPARİŞ PANELİNE GİT
+            </a>
+          </div>
+        ) : lastOrderNumber ? (
           <div className="p-6 sm:p-10 text-center space-y-4 overflow-y-auto">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-[#15803D] text-white flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8" />

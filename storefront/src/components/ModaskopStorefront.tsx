@@ -79,6 +79,7 @@ export function ModaskopStorefront({
   // Real URL synchronization (/urun/[slug], /sepet, /odeme, /tesekkurler, /)
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (window.location.pathname.startsWith("/hesabim")) return;
     let targetPath = "/";
     if (checkoutOpen) {
       targetPath = lastOrderNumber
