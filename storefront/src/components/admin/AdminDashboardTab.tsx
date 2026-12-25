@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useEffect, useMemo, useState } from "react"
-import { Globe, HelpCircle, RefreshCw } from "lucide-react"
+import { Globe, HelpCircle, RefreshCw, Trash2 } from "lucide-react"
 import type { ModaskopDbState } from "@/lib/server-db"
 
 type PeriodKey =
@@ -129,6 +129,7 @@ export function AdminDashboardTab({
   const [channel, setChannel] = useState("all")
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   // Silent live auto-refresh every 30s while on Dashboard
   useEffect(() => {
@@ -142,6 +143,28 @@ export function AdminDashboardTab({
     setRefreshing(true)
     onRefresh()
     setTimeout(() => setRefreshing(false), 600)
+  }
+
+  const handleResetTestData = async () => {
+    const ok = window.confirm(
+      "Tüm deneme siparişleri, trafik kaynakları, dönüşüm istatistikleri ve test müşteri hesapları sıfırlanacaktır.\n\nÜrünleriniz, kampanya kurallarınız, logo ve entegrasyon ayarlarınız korunur.\n\nDevam etmek istiyor musunuz?"
+    )
+    if (!ok) return
+    setResetting(true)
+    try {
+      const res = await fetch("/api/admin/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "reset_test_data", payload: {} }),
+      })
+      if (res.ok) {
+        onRefresh()
+      } else {
+        window.alert("Sıfırlama sırasında bir hata oluştu.")
+      }
+    } finally {
+      setResetting(false)
+    }
   }
 
   const periodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label || "Bugün"
@@ -514,6 +537,15 @@ export function AdminDashboardTab({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-blue-600" : ""}`} />
             Canlı Yenile
+          </button>
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={() => void handleResetTestData()}
+            className="h-8 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 disabled:opacity-60 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-1.5 shadow-2xs cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {resetting ? "Sıfırlanıyor..." : "Deneme Verilerini Sıfırla"}
           </button>
         </div>
 

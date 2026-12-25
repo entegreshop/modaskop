@@ -1,6 +1,7 @@
 import crypto from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminSessionFromRequest } from "@/lib/admin-auth"
+import { clearCustomerAccountsAndSessions } from "@/lib/customer-auth"
 import {
   readDb,
   writeDb,
@@ -43,6 +44,7 @@ export async function POST(req: NextRequest) {
         | "merge_orders"
         | "save_xml_export"
         | "delete_xml_export"
+        | "reset_test_data"
       payload: unknown
     }
     const db = readDb()
@@ -405,6 +407,29 @@ export async function POST(req: NextRequest) {
       db.xmlExports = (db.xmlExports || []).filter((x) => x.id !== id)
       writeDb(db)
       return NextResponse.json({ ok: true })
+    }
+
+    if (body.type === "reset_test_data") {
+      const removedOrders = db.orders.length
+      const removedEvents = db.events.length
+      db.orders = []
+      db.events = []
+      db.auditLogs = [
+        {
+          id: `audit_${crypto.randomUUID().slice(0, 10)}`,
+          createdAt: new Date().toISOString(),
+          actor: "admin",
+          action: "test_data_reset",
+          summary: `Deneme verileri sıfırlandı (${removedOrders} sipariş, ${removedEvents} trafik/olay kaydı silindi).`,
+        },
+      ]
+      writeDb(db)
+      clearCustomerAccountsAndSessions()
+      return NextResponse.json({
+        ok: true,
+        removedOrders,
+        removedEvents,
+      })
     }
 
     return NextResponse.json({ error: "Geçersiz işlem tipi." }, { status: 400 })

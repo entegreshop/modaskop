@@ -339,6 +339,11 @@ export function activateCustomerWithOrderNumber(params: {
   return { ok: true, customer: updated }
 }
 
+export function clearCustomerAccountsAndSessions(): void {
+  writeCustomers([])
+  writeSessions([])
+}
+
 export function getPublicOrdersForCustomer(phoneNormalized: string) {
   const db = readDb()
   return db.orders
