@@ -163,22 +163,7 @@ export function CheckoutModal({
 
   const paymentTrackedRef = useRef(false);
   const shippingTrackedRef = useRef(false);
-
-  useEffect(() => {
-    if (open && !lastOrderNumber) {
-      paymentTrackedRef.current = false;
-      shippingTrackedRef.current = false;
-      trackModaskopEvent({
-        eventName: "InitiateCheckout",
-        contentIds: cart.map((c) => c.productId),
-        contentType: "product",
-        valueKurus: grandTotalKurus,
-        numItems: pricing.totalQuantity,
-        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  const initialPaymentOnOpenRef = useRef<string | null>(null);
 
   const addressValue = watch("address");
   const fullNameValue = watch("fullName");
@@ -194,6 +179,27 @@ export function CheckoutModal({
       })),
     [pricing.lines]
   );
+
+  useEffect(() => {
+    if (!open || lastOrderNumber) return;
+    paymentTrackedRef.current = false;
+    shippingTrackedRef.current = false;
+    initialPaymentOnOpenRef.current = selectedPayment;
+    // Wait a tick so URL sync updates to /odeme before InitiateCheckout captures event_source_url
+    const timer = setTimeout(() => {
+      trackModaskopEvent({
+        eventName: "InitiateCheckout",
+        contentIds: cart.map((c) => c.productId),
+        contents: metaContents,
+        contentType: "product",
+        valueKurus: grandTotalKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+      });
+    }, 60);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (open && !lastOrderNumber && addressValue && addressValue.trim().length >= 5 && !shippingTrackedRef.current) {
@@ -216,7 +222,16 @@ export function CheckoutModal({
   }, [open, addressValue]);
 
   useEffect(() => {
-    if (open && !lastOrderNumber && selectedPayment && !paymentTrackedRef.current) {
+    // Only fire AddPaymentInfo when the customer actively changes payment method
+    // (if they keep the default method, it fires cleanly in onSubmit with full customer PII)
+    if (
+      open &&
+      !lastOrderNumber &&
+      selectedPayment &&
+      initialPaymentOnOpenRef.current !== null &&
+      selectedPayment !== initialPaymentOnOpenRef.current &&
+      !paymentTrackedRef.current
+    ) {
       paymentTrackedRef.current = true;
       trackModaskopEvent({
         eventName: "AddPaymentInfo",
@@ -241,6 +256,24 @@ export function CheckoutModal({
     if (submitting || pricing.totalQuantity === 0) return;
     setSubmitting(true);
     setSubmitError(null);
+
+    if (!paymentTrackedRef.current) {
+      paymentTrackedRef.current = true;
+      trackModaskopEvent({
+        eventName: "AddPaymentInfo",
+        contentIds: cart.map((c) => c.productId),
+        contents: metaContents,
+        contentType: "product",
+        valueKurus: grandTotalKurus,
+        numItems: pricing.totalQuantity,
+        campaignStatus: pricing.campaignActive ? "unlocked" : "locked",
+        customerName: values.fullName.trim(),
+        customerPhone: values.phone.trim(),
+        customerEmail: values.email?.trim() || undefined,
+        city: values.city,
+      });
+    }
+
     try {
       const purchaseEventId = `msk_pur_${idempotencyKey}`;
       const res = await fetch("/api/store/orders", {
