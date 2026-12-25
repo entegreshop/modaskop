@@ -90,42 +90,38 @@ export default function RootLayout({
           <meta name="p:domain_verify" content={pinterestCode} />
         )}
 
-        {/* Meta Pixel (autoConfig disabled + early fbclid->_fbc capture + persistent external_id + PageView eventID for CAPI deduplication) */}
+        {/* Meta Pixel — never load on /admin */}
         {metaPixelId && (
           <script
             id="modaskop-meta-pixel"
             dangerouslySetInnerHTML={{
-              __html: `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');(function(){var eid='';try{eid=localStorage.getItem('msk_ext_id')||'';if(!eid){eid='msk_u_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);localStorage.setItem('msk_ext_id',eid);}document.cookie='msk_ext_id='+encodeURIComponent(eid)+';path=/;max-age=31536000;SameSite=Lax';var sp=new URLSearchParams(window.location.search);var fbclid=sp.get('fbclid');if(fbclid){var fbcVal='fb.1.'+Date.now()+'.'+fbclid;document.cookie='_fbc='+encodeURIComponent(fbcVal)+';path=/;max-age=7776000;SameSite=Lax';localStorage.setItem('msk_fbc',fbcVal);}}catch(e){}window.__mskExtId=eid;window.__mskPvEventId='msk_pv_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);fbq('set','autoConfig',false,'${metaPixelId}');fbq('init','${metaPixelId}',eid?{external_id:eid}:{});fbq('track','PageView',{},{eventID:window.__mskPvEventId});})();`,
+              __html: `if(!/^\\/admin(\\/|$)/.test(window.location.pathname)){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');(function(){var eid='';try{eid=localStorage.getItem('msk_ext_id')||'';if(!eid){eid='msk_u_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);localStorage.setItem('msk_ext_id',eid);}document.cookie='msk_ext_id='+encodeURIComponent(eid)+';path=/;max-age=31536000;SameSite=Lax';var sp=new URLSearchParams(window.location.search);var fbclid=sp.get('fbclid');if(fbclid){var fbcVal='fb.1.'+Date.now()+'.'+fbclid;document.cookie='_fbc='+encodeURIComponent(fbcVal)+';path=/;max-age=7776000;SameSite=Lax';localStorage.setItem('msk_fbc',fbcVal);}}catch(e){}window.__mskExtId=eid;window.__mskPvEventId='msk_pv_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);fbq('set','autoConfig',false,'${metaPixelId}');fbq('init','${metaPixelId}',eid?{external_id:eid}:{});fbq('track','PageView',{},{eventID:window.__mskPvEventId});})();}`,
             }}
           />
         )}
 
-        {/* Google Tag Manager */}
+        {/* Google Tag Manager — never load on /admin */}
         {gtmId && (
           <script
             id="modaskop-gtm"
             dangerouslySetInnerHTML={{
-              __html: `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',${JSON.stringify(gtmId)});`,
+              __html: `if(!/^\\/admin(\\/|$)/.test(window.location.pathname)){(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',${JSON.stringify(gtmId)});}`,
             }}
           />
         )}
 
-        {/* GA4 / Google Ads gtag.js */}
+        {/* GA4 / Google Ads gtag.js — never load on /admin */}
         {gtagPrimaryId && (
-          <>
-            <script
-              async
-              src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gtagPrimaryId)}`}
-            />
-            <script
-              id="modaskop-gtag"
-              dangerouslySetInnerHTML={{
-                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());${
-                  ga4Id ? `gtag('config',${JSON.stringify(ga4Id)});` : ""
-                }${googleAdsId ? `gtag('config',${JSON.stringify(googleAdsId)});` : ""}`,
-              }}
-            />
-          </>
+          <script
+            id="modaskop-gtag"
+            dangerouslySetInnerHTML={{
+              __html: `if(!/^\\/admin(\\/|$)/.test(window.location.pathname)){(function(){var s=document.createElement('script');s.async=true;s.src=${JSON.stringify(
+                `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gtagPrimaryId)}`
+              )};document.head.appendChild(s);window.dataLayer=window.dataLayer||[];function gtag(){window.dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());${
+                ga4Id ? `gtag('config',${JSON.stringify(ga4Id)});` : ""
+              }${googleAdsId ? `gtag('config',${JSON.stringify(googleAdsId)});` : ""}})();}`,
+            }}
+          />
         )}
       </head>
       <body className="antialiased">
