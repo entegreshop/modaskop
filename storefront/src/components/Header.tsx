@@ -191,54 +191,110 @@ export function Header({
         )}
       </header>
 
-      {/* Mobil Hamburger Menü Çekmecesi */}
+      {/* Mobil Tam Ekran Hamburger Menü (2. Görsel ÇizgiButik Birebir) */}
       {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] lg:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            className="w-[290px] max-w-[85vw] h-full bg-white p-5 flex flex-col justify-between shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div>
-              <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
-                <ModaskopLogo className="h-5" />
+        <div className="fixed inset-0 z-[70] w-full h-[100dvh] bg-white flex flex-col lg:hidden overflow-hidden">
+          {/* Üst Siyah Duyuru Şeridi */}
+          <div className="bg-[#111111] text-white text-[11px] font-bold tracking-[0.12em] uppercase py-2.5 px-4 text-center shrink-0">
+            {topAnnouncement ? (
+              topAnnouncement
+            ) : (
+              <>
+                ŞEFFAF KARGO <span className="text-white/40 mx-1.5">•</span> KAPIDA ÖDEME{" "}
+                <span className="text-white/40 mx-1.5">•</span> HIZLI GÖNDERİM
+              </>
+            )}
+          </div>
+
+          {/* Logo + Yuvarlak Kapat Butonu */}
+          <div className="px-4 py-3.5 border-b border-[#F1F1F1] flex items-center justify-between shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                handleNavClick("all");
+                setMobileMenuOpen(false);
+              }}
+              className="flex items-center cursor-pointer"
+            >
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={brandName}
+                  style={{ height: Math.min(34, Math.max(22, logoHeight)) }}
+                  className="w-auto object-contain"
+                />
+              ) : (
+                <ModaskopLogo className="h-6" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Menüyü Kapat"
+              className="w-9 h-9 rounded-full border border-[#E5E7EB] bg-white flex items-center justify-center text-[#111111] hover:bg-[#F6F6F6] transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Tam Genişlik Arama Kutusu */}
+          <div className="px-4 py-3 border-b border-[#F1F1F1] shrink-0">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setMobileMenuOpen(false);
+                document.getElementById("catalog-section")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="relative flex items-center"
+            >
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Aramak istediğiniz ürünü yazın..."
+                className="w-full h-11 pl-4 pr-11 rounded-lg bg-white border border-[#E5E7EB] text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#111111]"
+              />
+              <button
+                type="submit"
+                aria-label="Ara"
+                className="absolute right-3 text-[#71717A] hover:text-[#111111] cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+
+          {/* Tam Genişlik İnce Çizgili Kategori Listesi */}
+          <nav className="flex-1 overflow-y-auto px-4 divide-y divide-[#F1F1F1]">
+            {visibleNav.map((item) => {
+              const isAll = item.key === "all";
+              const isActive = selectedCategory === item.key;
+              return (
                 <button
+                  key={item.key}
                   type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  aria-label="Kapat"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[#F6F6F6]"
+                  onClick={() => handleNavClick(item.key)}
+                  className={`w-full text-left py-4 text-[13px] font-extrabold uppercase tracking-[0.04em] flex items-center justify-between transition cursor-pointer ${
+                    isActive
+                      ? "text-[#111111]"
+                      : item.key === "last-pieces"
+                        ? "text-[#E11D48]"
+                        : "text-[#1F2937] hover:text-[#111111]"
+                  }`}
                 >
-                  <X className="w-5 h-5" />
+                  <span>{isAll ? "TÜM KATEGORİLER" : item.label}</span>
+                  {isActive && (
+                    <span className="w-2 h-2 rounded-full bg-[#111111]" />
+                  )}
                 </button>
-              </div>
-              <p className="text-[11px] font-bold tracking-wider uppercase text-[#71717A] mt-4 mb-2">
-                Kategoriler
-              </p>
-              <div className="flex flex-col gap-1">
-                {visibleNav.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => handleNavClick(item.key)}
-                    className={`text-left px-3 py-2.5 rounded-lg text-sm font-semibold transition ${
-                      selectedCategory === item.key
-                        ? "bg-[#111111] text-white"
-                        : item.key === "last-pieces"
-                          ? "text-[#E11D48] hover:bg-rose-50"
-                          : "text-[#111111] hover:bg-[#F6F6F6]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="pt-4 border-t border-[#E5E7EB] text-xs text-[#71717A] space-y-1">
-              <div className="font-bold text-[#111111]">BİRİNİ SEÇ, İNDİRİMLERİ AÇ!</div>
-              <div>Şeffaf Kargo • Kapıda Ödeme • 14 Gün İade</div>
-            </div>
+              );
+            })}
+          </nav>
+
+          {/* Alt Bilgi */}
+          <div className="px-4 py-3.5 border-t border-[#E5E7EB] bg-[#FAFAFA] text-[11px] text-[#71717A] flex items-center justify-between shrink-0 pb-safe">
+            <span className="font-extrabold text-[#111111]">BİRİNİ SEÇ, İNDİRİMLERİ AÇ!</span>
+            <span>Şeffaf Kargo • 14 Gün İade</span>
           </div>
         </div>
       )}
