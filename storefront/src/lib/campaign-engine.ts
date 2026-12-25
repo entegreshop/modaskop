@@ -229,26 +229,10 @@ export function calculateCartPricing(
   let unlockerRegularPriceKurus = 0;
 
   if (eligibleUnlockers.length > 0) {
-    // En yüksek normal birim fiyat
-    const maxRegular = Math.max(
-      ...eligibleUnlockers.map((x) => x.preview.regularPriceKurus)
-    );
-    const topCandidates = eligibleUnlockers.filter(
-      (x) => x.preview.regularPriceKurus === maxRegular
-    );
-
-    // Eşit fiyatlılarda müşteri için en avantajlı seçim:
-    // Tam fiyatta bırakıldığında en AZ indirim kaybına yol açan (yani birim indirimi en küçük olan) ürün seçilir.
-    // Eşitlik sürerse variantId alfabetik sırası ile deterministik seçim yapılır.
-    topCandidates.sort((a, b) => {
-      const lossA = a.preview.regularPriceKurus - a.preview.discountedUnitPriceKurus;
-      const lossB = b.preview.regularPriceKurus - b.preview.discountedUnitPriceKurus;
-      if (lossA !== lossB) return lossA - lossB;
-      return a.item.variantId.localeCompare(b.item.variantId);
-    });
-
-    unlockerVariantId = topCandidates[0].item.variantId;
-    unlockerRegularPriceKurus = maxRegular;
+    // Müşteri indirimleri hangi uygun ürünle açtıysa (sepete ilk eklenen uygun ürün) o kampanyayı başlatan olarak kalır.
+    // Böylece sonradan indirimli fiyatı görerek eklenen daha yüksek fiyatlı ürünler sepette tam fiyata dönmez.
+    unlockerVariantId = eligibleUnlockers[0].item.variantId;
+    unlockerRegularPriceKurus = eligibleUnlockers[0].preview.regularPriceKurus;
   }
 
   const campaignActive = unlockerVariantId !== null;

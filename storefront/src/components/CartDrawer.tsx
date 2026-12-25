@@ -339,65 +339,54 @@ export function CartDrawer({
                       {crossSellProducts.length} Fırsat Ürünü
                     </span>
                   </div>
-                  <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {crossSellProducts.slice(0, visibleUpsellCount).map((p) => {
                       const prev = computeProtectedUnitDiscount(p, campaign);
-                      const availSizes = p.variants
-                        .filter((v) => v.stock > 0)
-                        .map((v) => v.size)
-                        .slice(0, 5);
                       return (
                         <div
                           key={p.id}
-                          className="p-2.5 rounded-xl border border-[#E5E7EB] bg-white hover:border-[#111111]/30 transition flex items-center gap-3"
+                          className="rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] overflow-hidden flex flex-col justify-between"
                         >
                           <button
                             type="button"
                             onClick={() => handleCrossSellAdd(p.id)}
-                            className="relative w-14 h-[74px] rounded-lg overflow-hidden bg-[#F6F6F6] shrink-0 cursor-pointer"
+                            className="relative aspect-[3/4] bg-white w-full cursor-pointer"
                           >
                             <Image
                               src={p.images[0] || "/products/prod-01.jpg"}
                               alt={p.title}
                               fill
-                              sizes="56px"
+                              sizes="(max-width: 768px) 45vw, 200px"
                               className="object-cover"
                             />
-                            <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-[#15803D] text-white text-[9px] font-extrabold leading-none">
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[9.5px] font-extrabold">
                               -%{prev.effectiveDiscountPct}
                             </span>
                           </button>
-
-                          <div className="flex-1 min-w-0 space-y-1">
+                          <div className="p-2 space-y-1.5 bg-white">
                             <button
                               type="button"
                               onClick={() => handleCrossSellAdd(p.id)}
-                              className="text-left text-xs font-bold text-[#111111] hover:underline line-clamp-2 leading-snug w-full cursor-pointer"
+                              className="text-left text-[11.5px] font-bold text-[#111111] line-clamp-1 w-full cursor-pointer"
                             >
                               {p.title}
                             </button>
-                            {availSizes.length > 0 && (
-                              <div className="text-[10px] text-[#71717A] truncate">
-                                Bedenler: {availSizes.join(", ")}
-                              </div>
-                            )}
-                            <div className="flex items-baseline gap-1.5 tabular-nums">
-                              <span className="text-[11px] text-[#71717A] line-through">
+                            <div className="flex items-baseline gap-1 tabular-nums">
+                              <span className="text-[10.5px] text-[#71717A] line-through">
                                 {formatTRY(prev.regularPriceKurus)}
                               </span>
-                              <span className="text-sm font-extrabold text-[#15803D]">
+                              <span className="text-xs font-extrabold text-[#15803D]">
                                 {formatTRY(prev.discountedUnitPriceKurus)}
                               </span>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCrossSellAdd(p.id)}
+                              className="w-full h-8 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold cursor-pointer"
+                            >
+                              + SEPETE EKLE
+                            </button>
                           </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleCrossSellAdd(p.id)}
-                            className="h-8 px-3 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold shrink-0 cursor-pointer"
-                          >
-                            + SEPETE EKLE
-                          </button>
                         </div>
                       );
                     })}
