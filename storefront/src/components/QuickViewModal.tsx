@@ -46,12 +46,17 @@ export function QuickViewModal({
 }) {
   const quickViewProductId = useShopStore((s) => s.quickViewProductId);
   const quickViewReturnToCart = useShopStore((s) => s.quickViewReturnToCart);
+  const quickViewEditingVariantId = useShopStore((s) => s.quickViewEditingVariantId);
   const setQuickViewProductId = useShopStore((s) => s.setQuickViewProductId);
   const setCartDrawerOpen = useShopStore((s) => s.setCartDrawerOpen);
   const cart = useShopStore((s) => s.cart);
   const addToCart = useShopStore((s) => s.addToCart);
+  const replaceCartItem = useShopStore((s) => s.replaceCartItem);
 
   const product = products.find((p) => p.id === quickViewProductId) || null;
+  const editingCartItem = quickViewEditingVariantId
+    ? cart.find((c) => c.variantId === quickViewEditingVariantId) || null
+    : null;
   const [imgIdx, setImgIdx] = useState(0);
   const [zoomed, setZoomed] = useState(false);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
@@ -63,7 +68,18 @@ export function QuickViewModal({
       setImgIdx(0);
       setZoomed(false);
       setShowSizeGuide(false);
-      const firstAvail = product.variants.find((v) => v.stock > 0) || product.variants[0];
+      const exactEditVariant = quickViewEditingVariantId
+        ? product.variants.find((v) => v.id === quickViewEditingVariantId && v.stock > 0)
+        : undefined;
+      const sameSizeEditVariant =
+        !exactEditVariant && editingCartItem
+          ? product.variants.find((v) => v.size === editingCartItem.size && v.stock > 0)
+          : undefined;
+      const firstAvail =
+        exactEditVariant ||
+        sameSizeEditVariant ||
+        product.variants.find((v) => v.stock > 0) ||
+        product.variants[0];
       setSelectedVariantId(firstAvail?.id || "");
       scrollContainerRef.current?.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       trackModaskopEvent({
@@ -73,7 +89,8 @@ export function QuickViewModal({
         valueKurus: product.regularPriceKurus,
       });
     }
-  }, [product]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product, quickViewEditingVariantId]);
 
   // Body scroll lock while full-page detail is open
   useEffect(() => {
@@ -132,8 +149,25 @@ export function QuickViewModal({
     }
   };
 
+  const isEditingCartItem = Boolean(quickViewEditingVariantId && editingCartItem);
+  const hasVariantChanged = Boolean(
+    isEditingCartItem && activeVariant && activeVariant.id !== quickViewEditingVariantId
+  );
+
   const handleAdd = () => {
     if (!activeVariant || activeVariant.stock <= 0) return;
+    if (isEditingCartItem && quickViewEditingVariantId) {
+      const res = replaceCartItem(quickViewEditingVariantId, product, activeVariant.id, products);
+      if (!res.ok) {
+        onToast(res.error || "Stok yetersiz.");
+        return;
+      }
+      handleCloseToList(false);
+      if (!res.unchanged) {
+        onToast(`Sepet güncellendi: ${product.title} (${activeVariant.color} · ${activeVariant.size})`);
+      }
+      return;
+    }
     const res = addToCart(product, activeVariant.id, products);
     if (!res.ok) {
       onToast(res.error || "Stok yetersiz.");
@@ -279,6 +313,11 @@ export function QuickViewModal({
           {/* Sağ / Alt: Ürün Bilgileri & Sepete Ekle */}
           <div className="lg:col-span-6 space-y-5">
             <div>
+              {isEditingCartItem && (
+                <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#1565c0] text-[11px] font-bold">
+                  Sepetteki ürünü düzenliyorsunuz — renk veya beden değiştirebilirsiniz
+                </div>
+              )}
               <div className="text-[11px] font-bold uppercase tracking-wider text-[#71717A]">
                 {product.categoryLabel}
               </div>
@@ -331,7 +370,13 @@ export function QuickViewModal({
                     <button
                       key={sib.id}
                       type="button"
-                      onClick={() => setQuickViewProductId(sib.id)}
+                      onClick={() =>
+                        setQuickViewProductId(
+                          sib.id,
+                          quickViewReturnToCart,
+                          quickViewEditingVariantId
+                        )
+                      }
                       className={`p-1 rounded-xl border-2 flex flex-col items-center gap-1 w-16 transition cursor-pointer ${
                         isCurrent
                           ? "border-[#111111] bg-[#F6F6F6]"
@@ -405,7 +450,7 @@ export function QuickViewModal({
               )}
             </div>
 
-            {/* Ana Sepete Ekle Butonu */}
+            {/* Ana Sepete Ekle / Güncelle Butonu */}
             <button
               type="button"
               disabled={!activeVariant || activeVariant.stock <= 0}
@@ -413,7 +458,11 @@ export function QuickViewModal({
               className="w-full h-13 py-3.5 rounded-2xl bg-[#111111] hover:bg-[#222222] disabled:bg-slate-300 text-white text-sm font-extrabold tracking-wide transition cursor-pointer shadow-md"
             >
               {activeVariant && activeVariant.stock > 0
-                ? `SEPETE EKLE · ${activeVariant.size}`
+                ? isEditingCartItem
+                  ? hasVariantChanged
+                    ? `DEĞİŞİKLİĞİ KAYDET · ${activeVariant.color.toUpperCase()} / ${activeVariant.size}`
+                    : `SEPETE DÖN · ${activeVariant.size}`
+                  : `SEPETE EKLE · ${activeVariant.size}`
                 : "STOKTA TÜKENDİ"}
             </button>
 

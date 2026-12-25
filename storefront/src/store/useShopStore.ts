@@ -36,6 +36,7 @@ interface ShopState {
   checkoutOpen: boolean;
   quickViewProductId: string | null;
   quickViewReturnToCart: boolean;
+  quickViewEditingVariantId: string | null;
   showUnlockCelebration: boolean;
   lastOrderNumber: string | null;
 
@@ -44,6 +45,16 @@ interface ShopState {
     ok: boolean;
     error?: string;
     unlockedNow?: boolean;
+  };
+  replaceCartItem: (
+    oldVariantId: string,
+    newProduct: StoreProduct,
+    newVariantId: string,
+    allProducts: StoreProduct[]
+  ) => {
+    ok: boolean;
+    error?: string;
+    unchanged?: boolean;
   };
   updateQuantity: (variantId: string, delta: number, allProducts: StoreProduct[]) => void;
   removeItem: (variantId: string) => void;
@@ -56,7 +67,11 @@ interface ShopState {
   toggleFavorite: (productId: string) => void;
   setCartDrawerOpen: (open: boolean) => void;
   setCheckoutOpen: (open: boolean) => void;
-  setQuickViewProductId: (id: string | null, returnToCart?: boolean) => void;
+  setQuickViewProductId: (
+    id: string | null,
+    returnToCart?: boolean,
+    editingVariantId?: string | null
+  ) => void;
   dismissUnlockCelebration: () => void;
   setLastOrderNumber: (orderNo: string | null) => void;
 }
@@ -97,6 +112,7 @@ export const useShopStore = create<ShopState>()(
       checkoutOpen: false,
       quickViewProductId: null,
       quickViewReturnToCart: false,
+      quickViewEditingVariantId: null,
       showUnlockCelebration: false,
       lastOrderNumber: null,
 
@@ -156,6 +172,49 @@ export const useShopStore = create<ShopState>()(
         return { ok: true, unlockedNow };
       },
 
+      replaceCartItem: (oldVariantId, newProduct, newVariantId, allProducts) => {
+        if (oldVariantId === newVariantId) {
+          return { ok: true, unchanged: true };
+        }
+        const newVariant = newProduct.variants.find((v) => v.id === newVariantId);
+        if (!newVariant || newVariant.stock <= 0) {
+          return { ok: false, error: "Seçilen beden stokta tükendi." };
+        }
+        const prevCart = get().cart;
+        const oldIndex = prevCart.findIndex((c) => c.variantId === oldVariantId);
+        if (oldIndex === -1) {
+          const added = get().addToCart(newProduct, newVariantId, allProducts);
+          return { ok: added.ok, error: added.error };
+        }
+
+        const oldItem = prevCart[oldIndex];
+        const existingTarget = prevCart.find((c) => c.variantId === newVariantId);
+
+        let nextCart: StoredCartItem[];
+        if (existingTarget) {
+          const mergedQty = Math.min(existingTarget.quantity + oldItem.quantity, newVariant.stock);
+          nextCart = prevCart
+            .filter((c) => c.variantId !== oldVariantId)
+            .map((c) => (c.variantId === newVariantId ? { ...c, quantity: mergedQty } : c));
+        } else {
+          const clampedQty = Math.min(oldItem.quantity, newVariant.stock);
+          nextCart = prevCart.map((c) =>
+            c.variantId === oldVariantId
+              ? {
+                  variantId: newVariantId,
+                  productId: newProduct.id,
+                  size: newVariant.size,
+                  color: newVariant.color,
+                  quantity: clampedQty,
+                }
+              : c
+          );
+        }
+
+        set({ cart: nextCart });
+        return { ok: true };
+      },
+
       updateQuantity: (variantId, delta, allProducts) => {
         const prevCart = get().cart;
         const existing = prevCart.find((c) => c.variantId === variantId);
@@ -208,7 +267,7 @@ export const useShopStore = create<ShopState>()(
 
       setCartDrawerOpen: (cartDrawerOpen) => set({ cartDrawerOpen }),
       setCheckoutOpen: (checkoutOpen) => set({ checkoutOpen }),
-      setQuickViewProductId: (quickViewProductId, returnToCart) =>
+      setQuickViewProductId: (quickViewProductId, returnToCart, editingVariantId) =>
         set((state) => ({
           quickViewProductId,
           quickViewReturnToCart:
@@ -217,6 +276,12 @@ export const useShopStore = create<ShopState>()(
               : returnToCart !== undefined
                 ? returnToCart
                 : state.quickViewReturnToCart,
+          quickViewEditingVariantId:
+            quickViewProductId === null
+              ? null
+              : editingVariantId !== undefined
+                ? editingVariantId
+                : null,
         })),
       dismissUnlockCelebration: () => set({ showUnlockCelebration: false }),
       setLastOrderNumber: (lastOrderNumber) => set({ lastOrderNumber }),

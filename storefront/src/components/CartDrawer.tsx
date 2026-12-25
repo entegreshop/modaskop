@@ -118,7 +118,12 @@ export function CartDrawer({
 
   const handleCrossSellAdd = (prodId: string) => {
     setOpen(false);
-    setQuickViewProductId(prodId, true);
+    setQuickViewProductId(prodId, true, null);
+  };
+
+  const handleOpenCartItemDetail = (productId: string, variantId: string) => {
+    setOpen(false);
+    setQuickViewProductId(productId, true, variantId);
   };
 
   return (
@@ -181,9 +186,14 @@ export function CartDrawer({
                 {pricing.lines.map((line) => (
                   <div
                     key={line.variantId}
-                    className="p-3 rounded-2xl border border-[#E5E7EB] bg-white flex gap-3"
+                    className="p-3 rounded-2xl border border-[#E5E7EB] bg-white flex gap-3 hover:border-[#111111]/30 transition"
                   >
-                    <div className="relative w-16 h-22 aspect-[3/4] rounded-xl overflow-hidden bg-[#F6F6F6] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCartItemDetail(line.productId, line.variantId)}
+                      aria-label={`${line.title} detayını aç`}
+                      className="relative w-16 h-22 aspect-[3/4] rounded-xl overflow-hidden bg-[#F6F6F6] shrink-0 cursor-pointer"
+                    >
                       <Image
                         src={line.image}
                         alt={line.title}
@@ -191,27 +201,40 @@ export function CartDrawer({
                         sizes="70px"
                         className="object-cover"
                       />
-                    </div>
+                    </button>
                     <div className="flex-1 min-w-0 flex flex-col justify-between">
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-xs font-bold text-[#111111] leading-snug line-clamp-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCartItemDetail(line.productId, line.variantId)}
+                            className="text-left text-xs font-bold text-[#111111] hover:underline leading-snug line-clamp-2 cursor-pointer"
+                          >
                             {line.title}
-                          </h3>
+                          </button>
                           <button
                             type="button"
                             onClick={() => requestRemove(line.variantId)}
                             aria-label="Ürünü Sil"
-                            className="text-[#71717A] hover:text-[#E11D48] p-0.5 shrink-0"
+                            className="text-[#71717A] hover:text-[#E11D48] p-0.5 shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-[#71717A]">
-                          <span>{line.color}</span>
-                          <span>•</span>
-                          <span className="font-bold text-[#111111]">Beden: {line.size}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCartItemDetail(line.productId, line.variantId)}
+                            className="inline-flex items-center gap-1.5 hover:text-[#111111] cursor-pointer"
+                          >
+                            <span>{line.color}</span>
+                            <span>•</span>
+                            <span className="font-bold text-[#111111]">Beden: {line.size}</span>
+                            <span className="text-[10px] font-semibold underline text-[#1565c0]">
+                              Değiştir
+                            </span>
+                          </button>
                           {line.isUnlockerLine && (
                             <span className="px-1.5 py-0.5 rounded bg-[#111111] text-white text-[9.5px] font-extrabold">
                               KAMPANYAYI BAŞLATAN
