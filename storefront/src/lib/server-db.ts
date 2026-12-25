@@ -269,6 +269,7 @@ export interface StoreSettings {
     paytr_online: boolean
     bank_transfer: boolean
   }
+  cartUpsellProductIds?: string[]
   integrations: {
     searchEnginesEnabled?: boolean
     googleVerificationCode?: string
@@ -912,6 +913,9 @@ export function getPublicStorePayload() {
       whatsappNumber: db.settings.whatsappNumber,
       instagramUrl: db.settings.instagramUrl,
       paymentMethods: db.settings.paymentMethods,
+      cartUpsellProductIds: Array.isArray(db.settings.cartUpsellProductIds)
+        ? db.settings.cartUpsellProductIds
+        : [],
       storeProfile: {
         brandName: db.settings.storeProfile.brandName,
         brandBadge: db.settings.storeProfile.brandBadge,

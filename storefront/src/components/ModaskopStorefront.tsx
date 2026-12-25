@@ -53,6 +53,7 @@ export function ModaskopStorefront({
     paytr_online: true,
     bank_transfer: true,
   });
+  const [liveCartUpsellIds, setLiveCartUpsellIds] = useState<string[]>([]);
 
   const setCartDrawerOpen = useShopStore((s) => s.setCartDrawerOpen);
   const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
@@ -145,6 +146,9 @@ export function ModaskopStorefront({
           });
           if (data.settings.paymentMethods) {
             setLivePaymentMethods(data.settings.paymentMethods);
+          }
+          if (Array.isArray(data.settings.cartUpsellProductIds)) {
+            setLiveCartUpsellIds(data.settings.cartUpsellProductIds);
           }
         }
       })
@@ -585,7 +589,12 @@ export function ModaskopStorefront({
         brandName={liveStoreProfile.brandName}
       />
       <UnlockCelebrationModal />
-      <CartDrawer onToast={showToast} campaign={liveCampaign} products={liveProducts} />
+      <CartDrawer
+        onToast={showToast}
+        campaign={liveCampaign}
+        products={liveProducts}
+        upsellProductIds={liveCartUpsellIds}
+      />
       <CheckoutModal
         campaign={liveCampaign}
         products={liveProducts}

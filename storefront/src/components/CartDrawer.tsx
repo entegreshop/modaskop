@@ -29,10 +29,12 @@ export function CartDrawer({
   onToast,
   campaign = DEFAULT_CAMPAIGN_CONFIG,
   products = MOCK_PRODUCTS,
+  upsellProductIds = [],
 }: {
   onToast: (msg: string) => void;
   campaign?: CampaignConfig;
   products?: StoreProduct[];
+  upsellProductIds?: string[];
 }) {
   const open = useShopStore((s) => s.cartDrawerOpen);
   const setOpen = useShopStore((s) => s.setCartDrawerOpen);
@@ -48,6 +50,7 @@ export function CartDrawer({
   const [pendingRemoveVariantId, setPendingRemoveVariantId] = useState<string | null>(
     null
   );
+  const [visibleUpsellCount, setVisibleUpsellCount] = useState(20);
 
   const cartItems = useMemo(() => hydrateCartItems(cart, products), [cart, products]);
   const pricing = useMemo(
@@ -60,24 +63,43 @@ export function CartDrawer({
     return simulateRemoveLine(cartItems, pendingRemoveVariantId, campaign);
   }, [cartItems, pendingRemoveVariantId, campaign]);
 
-  // Bölüm 20: Sepet içi çapraz satış önerileri (gerçek stok + seçili beden uyumlu)
+  // Bölüm 20: Sepet içi fırsat ürünleri (Önce adminden manuel seçilenler sırayla, sonra tüm kalanlar dinamik)
   const crossSellProducts = useMemo(() => {
     const inCartIds = new Set(cart.map((c) => c.productId));
-    return products
-      .filter((p) => {
-        if (inCartIds.has(p.id)) return false;
-        const preview = computeProtectedUnitDiscount(p, campaign);
+    const eligible = products.filter((p) => {
+      if (inCartIds.has(p.id)) return false;
+      const preview = computeProtectedUnitDiscount(p, campaign);
       if (!preview.discountAllowed) return false;
       const avail = p.variants.filter((v) => v.stock > 0);
       if (avail.length === 0) return false;
-      if (selectedSizes.length > 0) {
-        return avail.some((v) => selectedSizes.includes(v.size));
-      }
       return true;
-    })
-      .sort((a, b) => b.campaignDiscountPercentage - a.campaignDiscountPercentage)
-      .slice(0, 6);
-  }, [cart, selectedSizes]);
+    });
+
+    const eligibleMap = new Map(eligible.map((p) => [p.id, p]));
+    const pinnedList: StoreProduct[] = [];
+    const pinnedSet = new Set<string>();
+    for (const id of upsellProductIds) {
+      const match = eligibleMap.get(id);
+      if (match && !pinnedSet.has(id)) {
+        pinnedList.push(match);
+        pinnedSet.add(id);
+      }
+    }
+
+    const dynamicList = eligible
+      .filter((p) => !pinnedSet.has(p.id))
+      .sort((a, b) => {
+        // Seçili bedenlerle eşleşenleri dinamik listede hafifçe öne çıkar, ardından en yüksek indirim
+        if (selectedSizes.length > 0) {
+          const aMatch = a.variants.some((v) => v.stock > 0 && selectedSizes.includes(v.size)) ? 1 : 0;
+          const bMatch = b.variants.some((v) => v.stock > 0 && selectedSizes.includes(v.size)) ? 1 : 0;
+          if (bMatch !== aMatch) return bMatch - aMatch;
+        }
+        return b.campaignDiscountPercentage - a.campaignDiscountPercentage;
+      });
+
+    return [...pinnedList, ...dynamicList];
+  }, [cart, products, campaign, upsellProductIds, selectedSizes]);
 
   useEffect(() => {
     if (open) {
@@ -306,66 +328,90 @@ export function CartDrawer({
                 ))}
               </div>
 
-              {/* Bölüm 20: Sepet İçi Çapraz Satış */}
+              {/* Bölüm 20: Sepet İçi Fırsat Ürünleri (Alt Alta Liste — Önce Manuel, Sonra Dinamik) */}
               {pricing.campaignActive && crossSellProducts.length > 0 && (
-                <div className="pt-2 border-t border-[#E5E7EB] space-y-2.5">
+                <div className="pt-3 border-t border-[#E5E7EB] space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#111111]">
                       İNDİRİMLERİN AÇIKKEN BUNLARI KAÇIRMA!
                     </h3>
+                    <span className="text-[11px] font-bold text-[#15803D]">
+                      {crossSellProducts.length} Fırsat Ürünü
+                    </span>
                   </div>
-                  <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                    {crossSellProducts.map((p) => {
-                      const prev = computeProtectedUnitDiscount(p, DEFAULT_CAMPAIGN_CONFIG);
+                  <div className="space-y-2">
+                    {crossSellProducts.slice(0, visibleUpsellCount).map((p) => {
+                      const prev = computeProtectedUnitDiscount(p, campaign);
+                      const availSizes = p.variants
+                        .filter((v) => v.stock > 0)
+                        .map((v) => v.size)
+                        .slice(0, 5);
                       return (
                         <div
                           key={p.id}
-                          className="w-[132px] shrink-0 rounded-xl border border-[#E5E7EB] bg-[#F6F6F6] overflow-hidden flex flex-col justify-between"
+                          className="p-2.5 rounded-xl border border-[#E5E7EB] bg-white hover:border-[#111111]/30 transition flex items-center gap-3"
                         >
                           <button
                             type="button"
                             onClick={() => handleCrossSellAdd(p.id)}
-                            className="relative aspect-[3/4] bg-white w-full cursor-pointer"
+                            className="relative w-14 h-[74px] rounded-lg overflow-hidden bg-[#F6F6F6] shrink-0 cursor-pointer"
                           >
                             <Image
-                              src={p.images[0]}
+                              src={p.images[0] || "/products/prod-01.jpg"}
                               alt={p.title}
                               fill
-                              sizes="132px"
+                              sizes="56px"
                               className="object-cover"
                             />
-                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#15803D] text-white text-[9.5px] font-extrabold">
+                            <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-[#15803D] text-white text-[9px] font-extrabold leading-none">
                               -%{prev.effectiveDiscountPct}
                             </span>
                           </button>
-                          <div className="p-2 space-y-1.5 bg-white">
+
+                          <div className="flex-1 min-w-0 space-y-1">
                             <button
                               type="button"
                               onClick={() => handleCrossSellAdd(p.id)}
-                              className="text-left text-[11px] font-bold text-[#111111] line-clamp-1 w-full cursor-pointer"
+                              className="text-left text-xs font-bold text-[#111111] hover:underline line-clamp-2 leading-snug w-full cursor-pointer"
                             >
                               {p.title}
                             </button>
-                            <div className="flex items-baseline gap-1 tabular-nums">
-                              <span className="text-[10px] text-[#71717A] line-through">
+                            {availSizes.length > 0 && (
+                              <div className="text-[10px] text-[#71717A] truncate">
+                                Bedenler: {availSizes.join(", ")}
+                              </div>
+                            )}
+                            <div className="flex items-baseline gap-1.5 tabular-nums">
+                              <span className="text-[11px] text-[#71717A] line-through">
                                 {formatTRY(prev.regularPriceKurus)}
                               </span>
-                              <span className="text-xs font-extrabold text-[#15803D]">
+                              <span className="text-sm font-extrabold text-[#15803D]">
                                 {formatTRY(prev.discountedUnitPriceKurus)}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleCrossSellAdd(p.id)}
-                              className="w-full h-7 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold cursor-pointer"
-                            >
-                              + SEPETE EKLE
-                            </button>
                           </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleCrossSellAdd(p.id)}
+                            className="h-8 px-3 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[10.5px] font-extrabold shrink-0 cursor-pointer"
+                          >
+                            + SEPETE EKLE
+                          </button>
                         </div>
                       );
                     })}
                   </div>
+
+                  {visibleUpsellCount < crossSellProducts.length && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleUpsellCount((c) => c + 20)}
+                      className="w-full h-9 rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] hover:bg-[#F1F1F1] text-xs font-extrabold text-[#111111] cursor-pointer"
+                    >
+                      DAHA FAZLA ÜRÜN GÖSTER (+{crossSellProducts.length - visibleUpsellCount} Ürün)
+                    </button>
+                  )}
                 </div>
               )}
             </>

@@ -1,7 +1,9 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useMemo, useState } from "react"
 import {
+  ArrowDown,
+  ArrowUp,
   Bell,
   ChevronDown,
   ChevronLeft,
@@ -9,18 +11,21 @@ import {
   Mail,
   MessageCircle,
   MessageSquare,
+  Plus,
   Rocket,
+  Search,
   Settings,
   ShoppingBag,
   Smartphone,
   Sparkles,
   Star,
+  Trash2,
   Truck,
   Zap,
 } from "lucide-react"
-import type { ShippingCarrierConfig, StoreSettings } from "@/lib/server-db"
+import type { AdminProduct, ShippingCarrierConfig, StoreSettings } from "@/lib/server-db"
 
-type ToolsSubTab = "payments" | "shipping" | "notifications" | "erp" | "plugins"
+type ToolsSubTab = "payments" | "shipping" | "cart_upsells" | "notifications" | "erp" | "plugins"
 type PaymentView = "list" | "paytr" | "bank_transfer" | "cash_on_delivery" | "card_on_delivery"
 
 const PLUGINS_CATALOG = [
@@ -100,16 +105,21 @@ const PLUGINS_CATALOG = [
 
 export function AdminToolsTab({
   settings,
+  products = [],
   onChangeSettings,
   onSaveAll,
   onNotify,
 }: {
   settings: StoreSettings
+  products?: AdminProduct[]
   onChangeSettings: (next: StoreSettings) => void
   onSaveAll: () => Promise<void>
   onNotify: (msg: string) => void
 }) {
   const [subTab, setSubTab] = useState<ToolsSubTab>("payments")
+  const [upsellSearch, setUpsellSearch] = useState("")
+  const [upsellCat, setUpsellCat] = useState("all")
+  const [savingUpsells, setSavingUpsells] = useState(false)
   const [paymentView, setPaymentView] = useState<PaymentView>("list")
   const [openNotifChannel, setOpenNotifChannel] = useState<string | null>(null)
   const [notifStates, setNotifStates] = useState({
@@ -128,6 +138,59 @@ export function AdminToolsTab({
   const sh = settings.shippingConfig
   const pay = settings.paymentConfig
   const erp = settings.erpConfig
+
+  const pinnedIds = useMemo(
+    () => (Array.isArray(settings.cartUpsellProductIds) ? settings.cartUpsellProductIds : []),
+    [settings.cartUpsellProductIds]
+  )
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const pinnedProducts = useMemo(
+    () => pinnedIds.map((id) => productMap.get(id)).filter((p): p is AdminProduct => Boolean(p)),
+    [pinnedIds, productMap]
+  )
+  const upsellCategories = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const p of products) {
+      if (p.category && !map.has(p.category)) map.set(p.category, p.categoryLabel || p.category)
+    }
+    return Array.from(map.entries())
+  }, [products])
+  const filteredCatalogForUpsell = useMemo(() => {
+    const q = upsellSearch.trim().toLocaleLowerCase("tr-TR")
+    return products
+      .filter((p) => {
+        if (p.isActive === false) return false
+        if (upsellCat !== "all" && p.category !== upsellCat) return false
+        if (q) {
+          const hay = `${p.title} ${p.categoryLabel} ${p.colorName || ""}`.toLocaleLowerCase("tr-TR")
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      .slice(0, 60)
+  }, [products, upsellSearch, upsellCat])
+
+  const updatePinnedIds = (nextIds: string[]) => {
+    onChangeSettings({
+      ...settings,
+      cartUpsellProductIds: nextIds,
+    })
+  }
+  const addPinnedProduct = (id: string) => {
+    if (pinnedIds.includes(id)) return
+    updatePinnedIds([...pinnedIds, id])
+  }
+  const removePinnedProduct = (id: string) => {
+    updatePinnedIds(pinnedIds.filter((x) => x !== id))
+  }
+  const movePinnedProduct = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir
+    if (target < 0 || target >= pinnedIds.length) return
+    const copy = [...pinnedIds]
+    const [item] = copy.splice(idx, 1)
+    copy.splice(target, 0, item)
+    updatePinnedIds(copy)
+  }
 
   const saveCarrierFromModal = () => {
     if (!carrierModal) return
@@ -169,6 +232,7 @@ export function AdminToolsTab({
           [
             ["payments", "Ödeme Yöntemleri"],
             ["shipping", "Kargo ve Teslimat"],
+            ["cart_upsells", "Sepet İçi Fırsatlar (Kasa Önü)"],
             ["notifications", "E-Posta, SMS ve WhatsApp"],
             ["erp", "Muhasebe / ERP"],
             ["plugins", "Eklentiler"],
@@ -191,6 +255,196 @@ export function AdminToolsTab({
           </button>
         ))}
       </div>
+
+      {/* ==================== SEPET İÇİ FIRSATLAR (KASA ÖNÜ MANUEL + DİNAMİK) ==================== */}
+      {subTab === "cart_upsells" && (
+        <div className="space-y-4">
+          <div className="admin-card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Sepet İçi Fırsatlar — Öncelikli Ürün Yönetimi
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Buraya eklediğiniz ürünler sepette alt alta listede <strong>en üstte</strong> sizin belirlediğiniz sırada görünür. Ardından mağazadaki diğer tüm fırsat ürünleri otomatik olarak dinamik listelenir.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {pinnedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updatePinnedIds([])}
+                  className="h-9 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                >
+                  Listeyi Temizle
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingUpsells}
+                onClick={async () => {
+                  setSavingUpsells(true)
+                  try {
+                    await onSaveAll()
+                    onNotify(`Sepet içi öncelikli ürünler kaydedildi (${pinnedIds.length} ürün).`)
+                  } finally {
+                    setSavingUpsells(false)
+                  }
+                }}
+                className="h-9 px-4 rounded-lg bg-[#10b981] hover:bg-[#059669] disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer"
+              >
+                {savingUpsells ? "Kaydediliyor..." : `✓ Kaydet & Vitrine Yansıt (${pinnedIds.length})`}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Sol: Seçilen Öncelikli Ürünler */}
+            <div className="lg:col-span-5 admin-card overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-900">
+                  1. En Üstte Çıkacak Manuel Ürünler ({pinnedProducts.length})
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  Sonrasında tüm ürünler dinamik
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+                {pinnedProducts.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    Henüz manuel ürün eklenmedi. Sağdaki katalogdan 10–20 ürün ekleyerek sepette en üstte çıkmasını sağlayabilirsiniz.
+                  </div>
+                ) : (
+                  pinnedProducts.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className="p-3 flex items-center justify-between gap-2.5 hover:bg-slate-50/60"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-[10.5px] font-extrabold flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <img
+                          src={p.images[0] || "/products/prod-01.jpg"}
+                          alt={p.title}
+                          className="w-10 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{p.title}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {(p.regularPriceKurus / 100).toLocaleString("tr-TR")} TL · -%
+                            {p.campaignDiscountPercentage}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => movePinnedProduct(idx, -1)}
+                          title="Yukarı Taşı"
+                          className="w-7 h-7 rounded-lg border border-slate-200 hover:bg-slate-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === pinnedProducts.length - 1}
+                          onClick={() => movePinnedProduct(idx, 1)}
+                          title="Aşağı Taşı"
+                          className="w-7 h-7 rounded-lg border border-slate-200 hover:bg-slate-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removePinnedProduct(p.id)}
+                          title="Listeden Çıkar"
+                          className="w-7 h-7 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Sağ: Katalogdan Ürün Ara ve Ekle */}
+            <div className="lg:col-span-7 admin-card overflow-hidden">
+              <div className="p-3.5 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={upsellSearch}
+                    onChange={(e) => setUpsellSearch(e.target.value)}
+                    placeholder="Sepete eklemek istediğiniz ürünü arayın..."
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-white border border-slate-200 text-xs focus:outline-none focus:border-[#1565c0]"
+                  />
+                </div>
+                <select
+                  value={upsellCat}
+                  onChange={(e) => setUpsellCat(e.target.value)}
+                  className="h-9 px-3 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700"
+                >
+                  <option value="all">Tüm Kategoriler</option>
+                  {upsellCategories.map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+                {filteredCatalogForUpsell.map((p) => {
+                  const pinIndex = pinnedIds.indexOf(p.id)
+                  const isPinned = pinIndex >= 0
+                  const totalStock = p.variants.reduce((s, v) => s + v.stock, 0)
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50/60"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={p.images[0] || "/products/prod-01.jpg"}
+                          alt={p.title}
+                          className="w-10 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{p.title}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {p.categoryLabel} · {(p.regularPriceKurus / 100).toLocaleString("tr-TR")} TL · İndirim: -%
+                            {p.campaignDiscountPercentage} · Stok: {totalStock}
+                          </div>
+                        </div>
+                      </div>
+                      {isPinned ? (
+                        <button
+                          type="button"
+                          onClick={() => removePinnedProduct(p.id)}
+                          className="h-8 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold shrink-0 cursor-pointer"
+                        >
+                          ✓ Listede (#{pinIndex + 1})
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => addPinnedProduct(p.id)}
+                          className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Ekle
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== 3. MADDE: KARGO VE TESLİMAT + KARGONOVA ==================== */}
       {subTab === "shipping" && (

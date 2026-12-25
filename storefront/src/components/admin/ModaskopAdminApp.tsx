@@ -910,6 +910,7 @@ export function ModaskopAdminApp() {
         {tab === "tools" && (
           <AdminToolsTab
             settings={state.settings}
+            products={state.products}
             onChangeSettings={(next) => setState({ ...state, settings: next })}
             onSaveAll={saveAllSettingsAndCampaign}
             onNotify={notify}
