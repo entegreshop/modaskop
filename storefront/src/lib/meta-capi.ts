@@ -1,6 +1,7 @@
 import crypto from "node:crypto"
 import { NextRequest } from "next/server"
 import { readDb } from "@/lib/server-db"
+import { getCustomerFromRequest } from "@/lib/customer-auth"
 
 export interface MetaCapiContentItem {
   id: string
@@ -78,16 +79,31 @@ export async function sendModaskopMetaCapi(
       return { forwarded: false }
     }
 
+    const cfIp = (req.headers.get("cf-connecting-ip") || "").trim()
     const forwardedFor = req.headers.get("x-forwarded-for") || ""
+    const forwardedIps = forwardedFor
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+    // Prefer IPv6 if provided by Cloudflare / reverse proxy, else first client IP
+    const ipv6Candidate = [cfIp, ...forwardedIps].find((ip) => ip.includes(":"))
     const clientIp =
-      forwardedFor.split(",")[0]?.trim() || req.headers.get("x-real-ip") || undefined
+      ipv6Candidate || cfIp || forwardedIps[0] || req.headers.get("x-real-ip") || undefined
     const clientUa = req.headers.get("user-agent") || undefined
     const fbp = String(opts.fbp || req.cookies.get("_fbp")?.value || "").trim() || undefined
     const fbc = String(opts.fbc || req.cookies.get("_fbc")?.value || "").trim() || undefined
     const extId = String(opts.externalId || req.cookies.get("msk_ext_id")?.value || "").trim()
 
-    const normPhone = normalizeTurkishPhone(opts.customerPhone)
-    const nameParts = String(opts.customerName || "")
+    // Automatically enrich user_data with authenticated customer profile (ph, em, fn, ln, ct)
+    // so ViewContent, AddToCart, ViewCart and PageView also achieve high EMQ for returning buyers!
+    const sessionCustomer = getCustomerFromRequest(req)
+    const effectiveName = opts.customerName || sessionCustomer?.fullName || ""
+    const effectivePhone = opts.customerPhone || sessionCustomer?.phone || ""
+    const effectiveEmail = opts.customerEmail || sessionCustomer?.email || ""
+    const effectiveCity = opts.city || sessionCustomer?.city || ""
+
+    const normPhone = normalizeTurkishPhone(effectivePhone)
+    const nameParts = String(effectiveName)
       .trim()
       .split(/\s+/)
       .filter(Boolean)
@@ -101,14 +117,14 @@ export async function sendModaskopMetaCapi(
     if (fbc) userData.fbc = fbc
     if (extId) userData.external_id = [sha256(extId)]
     if (normPhone) userData.ph = [sha256(normPhone)]
-    if (opts.customerEmail) {
-      const hashedEm = sha256(opts.customerEmail)
+    if (effectiveEmail) {
+      const hashedEm = sha256(effectiveEmail)
       if (hashedEm) userData.em = [hashedEm]
     }
     if (firstName) userData.fn = [sha256(firstName)]
     if (lastName) userData.ln = [sha256(lastName)]
-    if (opts.city) {
-      const hashedCt = sha256(opts.city)
+    if (effectiveCity) {
+      const hashedCt = sha256(effectiveCity)
       if (hashedCt) userData.ct = [hashedCt]
     }
     userData.country = [sha256("tr")]

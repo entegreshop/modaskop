@@ -79,14 +79,24 @@ export function getMetaCookie(name: string): string {
 
 export function getMetaFbc(): string {
   if (typeof window === "undefined") return ""
-  const fromCookie = getMetaCookie("_fbc")
-  if (fromCookie) return fromCookie
   try {
     const fbclid = new URLSearchParams(window.location.search).get("fbclid")
     if (fbclid) {
       const val = `fb.1.${Date.now()}.${fbclid}`
       document.cookie = `_fbc=${encodeURIComponent(val)};path=/;max-age=7776000;SameSite=Lax`
+      window.localStorage.setItem("msk_fbc", val)
       return val
+    }
+  } catch {
+    // ignore
+  }
+  const fromCookie = getMetaCookie("_fbc")
+  if (fromCookie) return fromCookie
+  try {
+    const fromStorage = window.localStorage.getItem("msk_fbc") || ""
+    if (fromStorage) {
+      document.cookie = `_fbc=${encodeURIComponent(fromStorage)};path=/;max-age=7776000;SameSite=Lax`
+      return fromStorage
     }
   } catch {
     // ignore
