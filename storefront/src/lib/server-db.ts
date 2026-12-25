@@ -88,6 +88,11 @@ export interface ModaskopOrder {
     transparentPackage: boolean
     shippingFeeKurus: number
     codFeeKurus: number
+    novaStatusCode?: string
+    novaStatusLabel?: string
+    novaCategory?: "in_transit" | "problem" | "delivered" | "returned"
+    novaCarrierBranch?: string
+    novaLastSyncAt?: string
   }
   pricing: {
     campaignActive: boolean

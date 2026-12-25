@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import {
   AlertTriangle,
   Check,
@@ -9,16 +9,19 @@ import {
   FileText,
   Filter,
   GitMerge,
+  MapPin,
   MessageCircle,
   Package,
   Printer,
   RefreshCw,
+  Rocket,
   Search,
   SlidersHorizontal,
   Truck,
   X,
 } from "lucide-react"
 import { formatTRY } from "@/lib/format"
+import { encodeCode128B } from "@/lib/code128"
 import type { ModaskopOrder, OrderStatus } from "@/lib/server-db"
 
 type OrderTabKey =
@@ -90,6 +93,77 @@ function formatDateTR(iso: string): string {
   }
 }
 
+function buildWhatsAppUrl(order: ModaskopOrder): string {
+  const digits = String(order.customer.phone || "").replace(/\D/g, "")
+  const waPhone = digits.startsWith("90") ? digits : `90${digits.replace(/^0+/, "")}`
+  const totalStr = formatTRY(order.pricing.grandTotalKurus)
+  const itemsText = order.items
+    .map((it) => `• ${it.title} (${it.color} / ${it.size} x${it.quantity})`)
+    .join("\n")
+  const trackUrl =
+    order.shipping.trackingUrl ||
+    (order.shipping.trackingNumber
+      ? `https://webpostman.novakargo.com/tracking?har_kod=${encodeURIComponent(order.shipping.trackingNumber)}`
+      : "")
+  const statusLine = order.shipping.trackingNumber
+    ? `Kargo Durumu: ${order.shipping.novaStatusLabel || "Kargoya Verildi"}\nKargo Takip No: ${order.shipping.trackingNumber}\nTakip Linki: ${trackUrl}`
+    : `Sipariş Durumu: ${STATUS_LABELS[order.status] || "Hazırlanıyor"}`
+  const msg = `Merhaba ${order.customer.fullName},\n\n#${order.orderNumber} numaralı MODASKOP siparişiniz (${totalStr}) hakkında bilgilendirme:\n\n${itemsText}\n\n${statusLine}\n\nSipariş paneliniz: https://modaskop.com/hesabim`
+  return `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+}
+
+function getOrderLiveBadge(order: ModaskopOrder): { label: string; cls: string } {
+  if (order.status === "cancelled") {
+    return { label: "İptal Edildi", cls: "border-rose-300 bg-rose-50 text-rose-700" }
+  }
+  if (order.shipping.novaCategory === "problem") {
+    return {
+      label: `⚠ ${order.shipping.novaStatusLabel || "Sorunlu"}`,
+      cls: "border-rose-300 bg-rose-50 text-rose-700",
+    }
+  }
+  if (order.status === "delivered" || order.shipping.novaCategory === "delivered") {
+    return {
+      label: `✓ ${order.shipping.novaStatusLabel || "Teslim Edildi"}`,
+      cls: "border-emerald-300 bg-emerald-50 text-emerald-700",
+    }
+  }
+  if (order.status === "returned" || order.shipping.novaCategory === "returned") {
+    return {
+      label: order.shipping.novaStatusLabel || "İade Edildi",
+      cls: "border-rose-300 bg-rose-50 text-rose-700",
+    }
+  }
+  if (order.shipping.novaStatusLabel && order.shipping.trackingNumber) {
+    return {
+      label: `🚚 ${order.shipping.novaStatusLabel}`,
+      cls: "border-sky-300 bg-sky-50 text-sky-700",
+    }
+  }
+  return {
+    label: STATUS_LABELS[order.status],
+    cls: STATUS_BADGE_STYLE[order.status],
+  }
+}
+
+function Code128Svg({ value, height = 42 }: { value: string; height?: number }) {
+  const { bars, width } = encodeCode128B(value)
+  if (!bars.length || width === 0) return null
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full max-w-[230px] mx-auto block"
+      style={{ height }}
+      shapeRendering="crispEdges"
+    >
+      <rect x="0" y="0" width={width} height={height} fill="#ffffff" />
+      {bars.map((b, i) => (
+        <rect key={i} x={b.x} y={0} width={b.w} height={height} fill="#000000" />
+      ))}
+    </svg>
+  )
+}
+
 export function AdminOrdersTab({
   orders,
   initialSearch,
@@ -153,10 +227,23 @@ export function AdminOrdersTab({
     const preparing = orders.filter(
       (o) => o.status === "approved" || o.status === "preparing"
     ).length
-    const inTransit = orders.filter((o) => o.status === "shipped").length
-    const problem = orders.filter((o) => o.status === "return_requested").length
-    const delivered = orders.filter((o) => o.status === "delivered").length
-    const returned = orders.filter((o) => o.status === "returned").length
+    const inTransit = orders.filter(
+      (o) =>
+        o.shipping.novaCategory === "in_transit" ||
+        (o.status === "shipped" &&
+          o.shipping.novaCategory !== "problem" &&
+          o.shipping.novaCategory !== "delivered" &&
+          o.shipping.novaCategory !== "returned")
+    ).length
+    const problem = orders.filter(
+      (o) => o.shipping.novaCategory === "problem" || o.status === "return_requested"
+    ).length
+    const delivered = orders.filter(
+      (o) => o.status === "delivered" || o.shipping.novaCategory === "delivered"
+    ).length
+    const returned = orders.filter(
+      (o) => o.status === "returned" || o.shipping.novaCategory === "returned"
+    ).length
     return {
       total: orders.length,
       preparing,
@@ -181,10 +268,29 @@ export function AdminOrdersTab({
       if (activeTab === "cancelled" && o.status !== "cancelled") return false
       if (activeTab === "payment_failed" && o.paymentStatus !== "failed") return false
 
-      if (cargoPill === "in_transit" && o.status !== "shipped") return false
-      if (cargoPill === "problem" && o.status !== "return_requested") return false
-      if (cargoPill === "delivered" && o.status !== "delivered") return false
-      if (cargoPill === "returned" && o.status !== "returned") return false
+      if (
+        cargoPill === "in_transit" &&
+        !(
+          o.shipping.novaCategory === "in_transit" ||
+          (o.status === "shipped" && o.shipping.novaCategory !== "problem")
+        )
+      )
+        return false
+      if (
+        cargoPill === "problem" &&
+        !(o.shipping.novaCategory === "problem" || o.status === "return_requested")
+      )
+        return false
+      if (
+        cargoPill === "delivered" &&
+        !(o.status === "delivered" || o.shipping.novaCategory === "delivered")
+      )
+        return false
+      if (
+        cargoPill === "returned" &&
+        !(o.status === "returned" || o.shipping.novaCategory === "returned")
+      )
+        return false
 
       if (paymentFilter !== "all" && o.paymentMethod !== paymentFilter) return false
 
@@ -323,8 +429,8 @@ export function AdminOrdersTab({
     }
   }
 
-  const syncKargoNova = async () => {
-    setBusyAction("sync")
+  const syncKargoNova = async (silent = false) => {
+    if (!silent) setBusyAction("sync")
     try {
       const res = await fetch("/api/admin/kargonova", {
         method: "POST",
@@ -332,15 +438,115 @@ export function AdminOrdersTab({
         body: JSON.stringify({ action: "sync" }),
       })
       const data = await res.json()
-      onNotify(
-        data.ok
-          ? `Kargo durumları güncellendi (${data.updated || 0} güncelleme).`
-          : data.error || "Kargo durum güncelleme başarısız."
-      )
-      await onRefresh()
+      if (!silent) {
+        onNotify(
+          data.ok
+            ? `Kargo durumları güncellendi (${data.updated || 0} güncelleme).`
+            : data.error || "Kargo durum güncelleme başarısız."
+        )
+      }
+      if (data.updated > 0 || !silent) {
+        await onRefresh()
+      }
+    } finally {
+      if (!silent) setBusyAction(null)
+    }
+  }
+
+  // Silent rate-limit-safe background KargoNOVA tracking sync every 15 minutes
+  useEffect(() => {
+    const hasActiveTracked = orders.some(
+      (o) =>
+        o.shipping.trackingNumber &&
+        o.status !== "cancelled" &&
+        o.status !== "delivered" &&
+        o.status !== "returned"
+    )
+    if (!hasActiveTracked) return
+    const timer = setInterval(() => {
+      void syncKargoNova(true)
+    }, 15 * 60 * 1000)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders.length])
+
+  const openNovaBarcodePdf = async (barcode: string) => {
+    setBusyAction(`pdf_${barcode}`)
+    try {
+      const res = await fetch("/api/admin/kargonova", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "barcode", barcode }),
+      })
+      const data = await res.json()
+      if (!data.success || !data.base64) {
+        onNotify(data.error || "Nova Barkod PDF alınamadı.")
+        return
+      }
+      const byteChars = atob(data.base64)
+      const bytes = new Uint8Array(byteChars.length)
+      for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i)
+      const blob = new Blob([bytes], { type: "application/pdf" })
+      const url = URL.createObjectURL(blob)
+      window.open(url, "_blank", "noopener,noreferrer")
+    } catch {
+      onNotify("Barkod PDF açılırken hata oluştu.")
     } finally {
       setBusyAction(null)
     }
+  }
+
+  const prepareAndPrintOrders = async (targetOrders: ModaskopOrder[]) => {
+    if (targetOrders.length === 0) {
+      onNotify("Yazdırılacak sipariş yok.")
+      return
+    }
+    const missingBarcodeIds = targetOrders
+      .filter((o) => !o.shipping.trackingNumber && o.status !== "cancelled")
+      .map((o) => o.id)
+
+    let updatedMap = new Map<string, { barcode: string; trackingUrl: string }>()
+    if (missingBarcodeIds.length > 0) {
+      setBusyAction("print_sync")
+      try {
+        const res = await fetch("/api/admin/kargonova", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "send", orderIds: missingBarcodeIds }),
+        })
+        const data = await res.json()
+        if (Array.isArray(data.results)) {
+          for (const r of data.results) {
+            if (r.ok && r.barcode) {
+              updatedMap.set(r.orderId, {
+                barcode: r.barcode,
+                trackingUrl: r.trackingUrl || "",
+              })
+            }
+          }
+        }
+        if (data.sentCount > 0) {
+          onNotify(`${data.sentCount} sipariş için KargoNOVA barkodu otomatik oluşturuldu.`)
+          await onRefresh()
+        }
+      } finally {
+        setBusyAction(null)
+      }
+    }
+
+    const enriched = targetOrders.map((o) => {
+      const created = updatedMap.get(o.id)
+      if (!created) return o
+      return {
+        ...o,
+        shipping: {
+          ...o.shipping,
+          trackingNumber: created.barcode,
+          trackingUrl: created.trackingUrl || o.shipping.trackingUrl,
+        },
+      }
+    })
+    setPrintOrders(enriched)
   }
 
   const topTabs: Array<{ id: OrderTabKey; label: string; badge?: number }> = [
@@ -530,64 +736,140 @@ export function AdminOrdersTab({
         </div>
       </div>
 
-      {/* 3. Canlı Kargo Takip Çubuğu (cizgibutik birebir) */}
-      <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-bold text-slate-600 mr-1">Canlı Kargo Takip:</span>
-          {[
-            {
-              key: "all" as const,
-              label: `Tümü (${counts.total})`,
-              activeCls: "bg-slate-900 text-white border-slate-900",
-              idleCls: "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200",
-            },
-            {
-              key: "in_transit" as const,
-              label: `Dağıtımda (${counts.inTransit})`,
-              activeCls: "bg-blue-600 text-white border-blue-600",
-              idleCls: "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100",
-            },
-            {
-              key: "problem" as const,
-              label: `Sorunlu (${counts.problem})`,
-              activeCls: "bg-amber-500 text-white border-amber-500",
-              idleCls: "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100",
-            },
-            {
-              key: "delivered" as const,
-              label: `Teslim Edildi (${counts.delivered})`,
-              activeCls: "bg-emerald-600 text-white border-emerald-600",
-              idleCls: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
-            },
-            {
-              key: "returned" as const,
-              label: `İade (${counts.returned})`,
-              activeCls: "bg-rose-600 text-white border-rose-600",
-              idleCls: "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100",
-            },
-          ].map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => setCargoPill(p.key)}
-              className={`h-7 px-3 rounded-full border text-[11px] font-bold transition cursor-pointer ${
-                cargoPill === p.key ? p.activeCls : p.idleCls
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
+      {/* 3. Canlı Kargo Takip + 5. Görsel Hızlı Toplu İşlem Çubuğu */}
+      <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 space-y-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-slate-600 mr-1">Canlı Kargo Takip:</span>
+            {[
+              {
+                key: "all" as const,
+                label: `Tümü (${counts.total})`,
+                activeCls: "bg-slate-900 text-white border-slate-900",
+                idleCls: "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200",
+              },
+              {
+                key: "in_transit" as const,
+                label: `Yolda / Dağıtımda (${counts.inTransit})`,
+                activeCls: "bg-blue-600 text-white border-blue-600",
+                idleCls: "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100",
+              },
+              {
+                key: "problem" as const,
+                label: `Sorunlu (${counts.problem})`,
+                activeCls: "bg-rose-600 text-white border-rose-600",
+                idleCls: "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100",
+              },
+              {
+                key: "delivered" as const,
+                label: `Teslim Edildi (${counts.delivered})`,
+                activeCls: "bg-emerald-600 text-white border-emerald-600",
+                idleCls: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
+              },
+              {
+                key: "returned" as const,
+                label: `İade (${counts.returned})`,
+                activeCls: "bg-amber-600 text-white border-amber-600",
+                idleCls: "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100",
+              },
+            ].map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => setCargoPill(p.key)}
+                className={`h-7 px-3 rounded-full border text-[11px] font-bold transition cursor-pointer ${
+                  cargoPill === p.key ? p.activeCls : p.idleCls
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <button
-          type="button"
-          disabled={busyAction === "sync"}
-          onClick={syncKargoNova}
-          className="h-8 px-3.5 rounded-lg bg-[#6099ea] hover:bg-[#3b82f6] disabled:opacity-70 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${busyAction === "sync" ? "animate-spin" : ""}`} />
-          {busyAction === "sync" ? "Kargolar Güncelleniyor..." : "Kargoları Güncelle"}
-        </button>
+        {/* 5. Görseldeki Toplu İşlem Butonları */}
+        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={filtered.length > 0 && selectedOrderIds.length === filtered.length}
+              onChange={(e) => toggleSelectAll(e.target.checked)}
+              className="w-4 h-4 accent-[#1565c0] rounded cursor-pointer"
+            />
+            <span>Tümünü Seç ({filtered.length} Sipariş)</span>
+            {selectedOrderIds.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[#1565c0] text-white text-[10.5px] font-extrabold">
+                {selectedOrderIds.length} Seçili
+              </span>
+            )}
+          </label>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={selectedOrderIds.length < 2 || busyAction !== null}
+              onClick={() => mergeOrders(selectedOrderIds)}
+              className="h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-violet-50 hover:text-violet-700 disabled:opacity-45 border border-slate-200 text-[11.5px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <GitMerge className="w-3.5 h-3.5" /> Tek Kargoda Birleştir
+            </button>
+            <button
+              type="button"
+              disabled={selectedOrderIds.length === 0 || busyAction !== null}
+              onClick={() => bulkStatus("approved")}
+              className="h-8 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100 disabled:opacity-45 border border-blue-200 text-[11.5px] font-bold text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" /> Onayla
+            </button>
+            <button
+              type="button"
+              disabled={selectedOrderIds.length === 0 || busyAction !== null}
+              onClick={() => bulkStatus("shipped")}
+              className="h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-[11.5px] font-bold text-white inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Truck className="w-3.5 h-3.5" /> Seçilenleri Kargola
+            </button>
+            <button
+              type="button"
+              disabled={selectedOrderIds.length === 0 || busyAction !== null}
+              onClick={() => sendToKargoNova(selectedOrderIds)}
+              className="h-8 px-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-45 text-[11.5px] font-extrabold text-white inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Rocket className="w-3.5 h-3.5" /> KargoNOVA&apos;ya Gönder
+              {selectedOrderIds.length > 0 ? ` (${selectedOrderIds.length})` : ""}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction === "sync"}
+              onClick={() => void syncKargoNova(false)}
+              className="h-8 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-70 border border-amber-300 text-amber-900 text-[11.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${busyAction === "sync" ? "animate-spin" : ""}`} />
+              {busyAction === "sync" ? "Güncelleniyor..." : "Kargo Durumlarını Güncelle"}
+            </button>
+            <button
+              type="button"
+              disabled={selectedOrderIds.length === 0 || busyAction !== null}
+              onClick={() => bulkStatus("delivered")}
+              className="h-8 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-45 border border-emerald-200 text-emerald-700 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Package className="w-3.5 h-3.5" /> Teslim Edildi
+            </button>
+            <button
+              type="button"
+              disabled={selectedOrderIds.length === 0 || busyAction !== null}
+              onClick={() =>
+                void prepareAndPrintOrders(
+                  filtered.filter((o) => selectedOrderIds.includes(o.id))
+                )
+              }
+              className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-[11.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> Seçilenleri Yazdır
+              {selectedOrderIds.length > 0 ? ` (${selectedOrderIds.length})` : ""}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* 4. Sipariş Tablosu (cizgibutik 8 Sütun Birebir) */}
@@ -624,8 +906,15 @@ export function AdminOrdersTab({
               ) : (
                 filtered.map((order) => {
                   const alertInfo = orderAlerts.get(order.id)
-                  const nextAct = getNextAction(order)
+                  const liveBadge = getOrderLiveBadge(order)
                   const isSelected = selectedOrderIds.includes(order.id)
+                  const trackUrl =
+                    order.shipping.trackingUrl ||
+                    (order.shipping.trackingNumber
+                      ? `https://webpostman.novakargo.com/tracking?har_kod=${encodeURIComponent(
+                          order.shipping.trackingNumber
+                        )}`
+                      : "")
                   return (
                     <tr
                       key={order.id}
@@ -712,88 +1001,112 @@ export function AdminOrdersTab({
                       </td>
                       <td className="p-3.5 text-center">
                         <span
-                          className={`inline-flex items-center justify-center px-3 py-1 rounded-md border text-[11px] font-bold whitespace-nowrap ${
-                            STATUS_BADGE_STYLE[order.status]
-                          }`}
+                          className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md border text-[11px] font-extrabold whitespace-nowrap ${liveBadge.cls}`}
                         >
-                          {STATUS_LABELS[order.status]}
+                          {liveBadge.label}
                         </span>
                       </td>
                       <td className="p-3.5">
-                        <div className="font-semibold text-slate-800">
-                          {order.shipping.carrier || "Kargo"}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {order.shipping.trackingNumber ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[10.5px] font-mono font-bold">
+                              ✓ KargoNOVA: {order.shipping.trackingNumber}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-slate-700">
+                              {order.shipping.carrier || "KargoNOVA"}
+                            </span>
+                          )}
+                          {order.shipping.novaCarrierBranch && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                              <MapPin className="w-2.5 h-2.5 text-rose-500" />
+                              {order.shipping.novaCarrierBranch}
+                            </span>
+                          )}
                         </div>
-                        {order.shipping.trackingNumber && (
-                          <div className="text-[10.5px] font-mono text-emerald-700 font-bold mt-0.5">
-                            {order.shipping.trackingNumber}
-                          </div>
-                        )}
                       </td>
                       <td className="p-3.5 text-slate-600 font-mono whitespace-nowrap">
                         {formatDateTR(order.createdAt)}
                       </td>
-                      <td className="p-3.5">
-                        <div className="flex items-center justify-center gap-2 text-slate-700">
+                      <td className="p-3.5" colSpan={2}>
+                        {/* 4. ve 5. Görsel: Durum Seçici + WhatsApp Teyit + Nova Barkod PDF + Takip + Kargo Fişi */}
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <select
+                            value={order.status}
+                            disabled={busyAction !== null}
+                            onChange={(e) =>
+                              updateSingleStatus(order.id, e.target.value as OrderStatus)
+                            }
+                            aria-label="Sipariş Durumu"
+                            className="h-7 px-2 rounded-lg border border-slate-300 bg-white text-[11px] font-bold text-slate-800 cursor-pointer"
+                          >
+                            <option value="pending_approval">Durum: Onay Bekliyor</option>
+                            <option value="approved">Durum: Onaylandı</option>
+                            <option value="preparing">Durum: Hazırlanıyor</option>
+                            <option value="shipped">Durum: Şeffaf Kargoda</option>
+                            <option value="delivered">Durum: Teslim Edildi</option>
+                            <option value="returned">Durum: İade Edildi</option>
+                            <option value="cancelled">Durum: İptal Edildi</option>
+                          </select>
+
+                          <a
+                            href={buildWhatsAppUrl(order)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="h-7 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <MessageCircle className="w-3 h-3" /> WhatsApp Teyit
+                          </a>
+
+                          {order.shipping.trackingNumber ? (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() =>
+                                void openNovaBarcodePdf(order.shipping.trackingNumber!)
+                              }
+                              className="h-7 px-2.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-50 text-white text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            >
+                              <FileText className="w-3 h-3" /> Nova Barkod PDF
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => void sendToKargoNova([order.id])}
+                              className="h-7 px-2.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-50 text-white text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                            >
+                              <Rocket className="w-3 h-3" /> KargoNOVA
+                            </button>
+                          )}
+
+                          {trackUrl && (
+                            <a
+                              href={trackUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="h-7 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <MapPin className="w-3 h-3 text-rose-500" /> Takip
+                            </a>
+                          )}
+
                           <button
                             type="button"
-                            title="E-Fatura / E-Arşiv"
-                            onClick={() => onNotify(`#${order.orderNumber} E-Arşiv özeti hazır.`)}
-                            className="w-6 h-6 rounded hover:bg-slate-100 font-black text-xs flex items-center justify-center cursor-pointer"
+                            disabled={busyAction !== null}
+                            onClick={() => void prepareAndPrintOrders([order])}
+                            className="h-7 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                           >
-                            e
+                            <Printer className="w-3 h-3" /> Kargo Fişi
                           </button>
-                          <button
-                            type="button"
-                            title="Kargo Fişi Yazdır"
-                            onClick={() => setPrintOrders([order])}
-                            className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            title="KargoNOVA Gönder / Barkod"
-                            onClick={() => sendToKargoNova([order.id])}
-                            className="w-6 h-6 rounded hover:bg-slate-100 relative flex items-center justify-center cursor-pointer"
-                          >
-                            <Truck className="w-3.5 h-3.5" />
-                            {order.shipping.trackingNumber && (
-                              <span className="absolute -top-0.5 -right-0.5 text-[9px] text-emerald-600 font-black">
-                                ✓
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            title="Toplu Fiş"
-                            onClick={() => setPrintOrders([order])}
-                            className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                      <td className="p-3.5">
-                        <div className="flex items-center justify-center gap-1.5">
+
                           <button
                             type="button"
                             onClick={() => setDetailOrder(order)}
                             title="Sipariş Detayı"
-                            className="w-7 h-7 rounded-md bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center cursor-pointer"
+                            className="w-7 h-7 rounded-lg bg-violet-600 hover:bg-violet-700 text-white flex items-center justify-center cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              busyAction !== null ||
-                              order.status === "delivered" ||
-                              order.status === "cancelled"
-                            }
-                            onClick={() => updateSingleStatus(order.id, nextAct.nextStatus)}
-                            className="h-7 px-3 rounded-md bg-[#10b981] hover:bg-[#059669] disabled:opacity-45 text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer"
-                          >
-                            {nextAct.label}
                           </button>
                         </div>
                       </td>
@@ -915,28 +1228,49 @@ export function AdminOrdersTab({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
               <a
-                href={`https://wa.me/${detailOrder.customer.phone.replace(/\D/g, "")}?text=${encodeURIComponent(
-                  `Merhaba ${detailOrder.customer.fullName}, #${detailOrder.orderNumber} numaralı MODASKOP siparişiniz (${formatTRY(
-                    detailOrder.pricing.grandTotalKurus
-                  )}) hazırlanmaktadır.`
-                )}`}
+                href={buildWhatsAppUrl(detailOrder)}
                 target="_blank"
                 rel="noreferrer"
                 className="h-9 px-3.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold inline-flex items-center gap-1.5"
               >
                 <MessageCircle className="w-4 h-4" /> WhatsApp Teyit
               </a>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {detailOrder.shipping.trackingNumber ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void openNovaBarcodePdf(detailOrder.shipping.trackingNumber!)}
+                      className="h-9 px-3.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText className="w-4 h-4" /> Nova Barkod PDF
+                    </button>
+                    <a
+                      href={
+                        detailOrder.shipping.trackingUrl ||
+                        `https://webpostman.novakargo.com/tracking?har_kod=${encodeURIComponent(
+                          detailOrder.shipping.trackingNumber
+                        )}`
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-9 px-3.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold inline-flex items-center gap-1.5"
+                    >
+                      <MapPin className="w-4 h-4 text-rose-500" /> Takip
+                    </a>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => sendToKargoNova([detailOrder.id])}
+                    className="h-9 px-3.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#1565c0] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Truck className="w-4 h-4" /> KargoNOVA&apos;ya Gönder
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => sendToKargoNova([detailOrder.id])}
-                  className="h-9 px-3.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#1565c0] font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Truck className="w-4 h-4" /> KargoNOVA&apos;ya Gönder
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrintOrders([detailOrder])}
+                  onClick={() => void prepareAndPrintOrders([detailOrder])}
                   className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" /> Kargo Fişi Yazdır
@@ -947,73 +1281,97 @@ export function AdminOrdersTab({
         </div>
       )}
 
-      {/* A5 Print Packing Slip Modal */}
+      {/* A5 Print Packing Slip Modal (Gerçek Code128B KargoNOVA Barkodlu + Kompakt 1 Sayfa) */}
       {printOrders && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
           onClick={() => setPrintOrders(null)}
         >
           <div
-            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl"
+            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            {printOrders.map((ord) => (
-              <div
-                key={ord.id}
-                className="border-2 border-slate-900 rounded-xl p-5 space-y-3 text-xs"
-              >
-                <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3">
-                  <div>
-                    <div className="text-lg font-black tracking-[0.16em]">MODASKOP</div>
-                    <div className="text-[11px] text-slate-500">
-                      Kargo: {ord.shipping.carrier} · Şeffaf Paket
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono font-extrabold text-sm">#{ord.orderNumber}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {formatDateTR(ord.createdAt)}
-                    </div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="font-bold text-slate-500">ALICI</div>
-                    <div className="font-extrabold text-sm">{ord.customer.fullName}</div>
-                    <div className="font-mono">{ord.customer.phone}</div>
+            {printOrders.map((ord) => {
+              const isCompact = ord.items.length >= 4
+              const barcodeVal = ord.shipping.trackingNumber || ord.orderNumber
+              return (
+                <div
+                  key={ord.id}
+                  className={`border-2 border-slate-900 rounded-xl ${
+                    isCompact ? "p-3.5 space-y-2 text-[11px]" : "p-5 space-y-3 text-xs"
+                  } break-after-page`}
+                >
+                  <div className="flex items-center justify-between border-b-2 border-slate-900 pb-2.5 gap-3">
                     <div>
-                      {ord.customer.neighborhood} {ord.customer.address}
+                      <div className="text-lg font-black tracking-[0.16em]">MODASKOP</div>
+                      <div className="text-[11px] text-slate-600 font-semibold">
+                        {ord.shipping.carrier || "KargoNOVA"} · Şeffaf Paket
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">
+                        Sipariş: #{ord.orderNumber} · {formatDateTR(ord.createdAt)}
+                      </div>
                     </div>
-                    <div className="font-bold">
-                      {ord.customer.district} / {ord.customer.city}
+                    <div className="text-center min-w-[180px]">
+                      <Code128Svg value={barcodeVal} height={isCompact ? 34 : 44} />
+                      <div className="font-mono font-extrabold text-xs tracking-wider mt-1">
+                        {barcodeVal}
+                      </div>
+                      <div className="text-[9.5px] text-slate-500">
+                        {ord.shipping.trackingNumber ? "KargoNOVA Takip Barkodu" : "Sipariş Kodu"}
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className="font-bold text-slate-500">ÖDEME</div>
-                    <div className="font-bold">
-                      {PAYMENT_LABELS[ord.paymentMethod] || ord.paymentMethod}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="font-bold text-slate-500 text-[10px]">ALICI</div>
+                      <div className="font-extrabold text-sm">{ord.customer.fullName}</div>
+                      <div className="font-mono font-bold">{ord.customer.phone}</div>
+                      <div>
+                        {ord.customer.neighborhood} {ord.customer.address}
+                      </div>
+                      <div className="font-bold">
+                        {ord.customer.district} / {ord.customer.city}
+                      </div>
                     </div>
-                    <div className="text-xl font-black text-emerald-700 mt-2">
-                      {formatTRY(ord.pricing.grandTotalKurus)}
+                    <div className="text-right">
+                      <div className="font-bold text-slate-500 text-[10px]">ÖDEME / TAHSİLAT</div>
+                      <div className="font-bold">
+                        {PAYMENT_LABELS[ord.paymentMethod] || ord.paymentMethod}
+                      </div>
+                      <div className="text-xl font-black text-emerald-700 mt-1.5">
+                        {formatTRY(ord.pricing.grandTotalKurus)}
+                      </div>
                     </div>
                   </div>
+                  <div className="border-t border-slate-300 pt-2 space-y-1">
+                    {ord.items.map((it, idx) => (
+                      <div
+                        key={`${it.variantId}-${idx}`}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img
+                            src={it.image || "/products/prod-01.jpg"}
+                            alt={it.title}
+                            className={`${
+                              isCompact ? "w-7 h-9" : "w-9 h-11"
+                            } rounded object-cover border border-slate-200 shrink-0`}
+                          />
+                          <span className="truncate">
+                            {idx + 1}. {it.title} ({it.color} / <strong>{it.size}</strong>) ×{" "}
+                            {it.quantity}
+                          </span>
+                        </div>
+                        <span className="font-mono font-bold shrink-0">
+                          {formatTRY(it.lineFinalTotalKurus)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="border-t border-slate-300 pt-2 space-y-1">
-                  {ord.items.map((it, idx) => (
-                    <div key={`${it.variantId}-${idx}`} className="flex justify-between">
-                      <span>
-                        {idx + 1}. {it.title} ({it.color} / <strong>{it.size}</strong>) ×{" "}
-                        {it.quantity}
-                      </span>
-                      <span className="font-mono font-bold">
-                        {formatTRY(it.lineFinalTotalKurus)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-            <div className="flex justify-end gap-2">
+              )
+            })}
+            <div className="flex justify-end gap-2 print:hidden">
               <button
                 type="button"
                 onClick={() => setPrintOrders(null)}

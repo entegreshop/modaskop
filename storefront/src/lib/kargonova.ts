@@ -9,17 +9,33 @@ export const NOVA_STATUS_LABELS: Record<string, string> = {
   "00": "Kabul Bekliyor",
   "01": "Kabul Edildi",
   "10": "Teslim Edildi",
-  "20": "İade - İade Süreci Başlatıldı",
-  "21": "İade - Göndericiye İade Edildi",
-  "22": "İade - Kurye İade Sürecini Başlattı",
-  "23": "İade - İade Çıkış Şubesine Ulaştı",
-  "24": "İade - Şubeden İade Süreci Başlatıldı",
-  "30": "Teslim Edilemedi - Tekrar Dağıtım Planlamasında",
-  "40": "Transfer Sürecinde",
-  "41": "Teslimat Şubesinde",
-  "42": "Kurye Dağıtımda",
-  "50": "Teslim Edilemedi",
-  "60": "Teslim Edilemedi - Teslimat Şubesinde",
+  "20": "İade Sürecinde",
+  "21": "İade Edildi",
+  "22": "İade - Kurye",
+  "23": "İade - Çıkış Şubesinde",
+  "24": "İade - Şubede",
+  "30": "Sorunlu - Tekrar Dağıtım",
+  "40": "Yolda",
+  "41": "Dağıtım Şubesinde",
+  "42": "Dağıtımda",
+  "50": "Sorunlu - Teslim Edilemedi",
+  "60": "Sorunlu - Şubede Bekliyor",
+}
+
+// Rate-limit protection: 15-minute cooldown if Nova Kargo ever returns HTTP 429
+let novaCooldownUntil = 0
+
+export function getNovaCooldownRemainingMin(): number {
+  const diff = novaCooldownUntil - Date.now()
+  return diff > 0 ? Math.ceil(diff / 60000) : 0
+}
+
+function markNovaRateLimited() {
+  novaCooldownUntil = Date.now() + 15 * 60 * 1000
+}
+
+export function sleepMs(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export function getNovaTrackingUrl(barcode: string): string {
@@ -30,20 +46,55 @@ export function classifyNovaStatus(
   statuNo: unknown,
   durum: unknown,
   sonuc: unknown
-): { status: OrderStatus; label: string; statusCode: string } {
+): {
+  status: OrderStatus
+  label: string
+  statusCode: string
+  category: "in_transit" | "problem" | "delivered" | "returned"
+} {
   const code = String(statuNo ?? "").trim().padStart(2, "0")
   const durumStr = String(durum ?? "").trim()
   const sonucUpper = String(sonuc ?? "").toLocaleUpperCase("tr-TR")
+
   if (code === "10" || durumStr === "1" || sonucUpper === "TESLİM" || sonucUpper === "TESLIM") {
-    return { status: "delivered", label: NOVA_STATUS_LABELS[code] || "Teslim Edildi", statusCode: code || "10" }
+    return {
+      status: "delivered",
+      label: NOVA_STATUS_LABELS[code] || "Teslim Edildi",
+      statusCode: code || "10",
+      category: "delivered",
+    }
   }
-  if (["20", "21", "22", "23", "24"].includes(code) || durumStr === "2" || sonucUpper.includes("İADE") || sonucUpper.includes("IADE")) {
-    return { status: "returned", label: NOVA_STATUS_LABELS[code] || "İade Sürecinde", statusCode: code || "20" }
+  if (
+    ["20", "21", "22", "23", "24"].includes(code) ||
+    durumStr === "2" ||
+    sonucUpper.includes("İADE") ||
+    sonucUpper.includes("IADE")
+  ) {
+    return {
+      status: "returned",
+      label: NOVA_STATUS_LABELS[code] || "İade Sürecinde",
+      statusCode: code || "20",
+      category: "returned",
+    }
+  }
+  if (
+    ["30", "50", "60"].includes(code) ||
+    sonucUpper.includes("TESLİM EDİLEMEDİ") ||
+    sonucUpper.includes("TESLIM EDILEMEDI") ||
+    sonucUpper.includes("SORUN")
+  ) {
+    return {
+      status: "shipped",
+      label: NOVA_STATUS_LABELS[code] || "Sorunlu",
+      statusCode: code || "50",
+      category: "problem",
+    }
   }
   return {
     status: "shipped",
-    label: NOVA_STATUS_LABELS[code] || (sonuc ? String(sonuc) : "Kargoda"),
-    statusCode: code || "00",
+    label: NOVA_STATUS_LABELS[code] || (sonuc ? String(sonuc) : "Yolda"),
+    statusCode: code || "40",
+    category: "in_transit",
   }
 }
 
@@ -159,12 +210,26 @@ export async function createNovaConsignment(order: ModaskopOrder, db: ModaskopDb
   formData.append("total_bulk", "1.00")
 
   try {
+    const coolMin = getNovaCooldownRemainingMin()
+    if (coolMin > 0) {
+      return {
+        success: false,
+        error: `Nova Kargo hız limiti nedeniyle bekleme modunda (${coolMin} dk kaldı).`,
+      }
+    }
     const response = await fetch(`${NOVA_BASE_URL}/consignment/add`, {
       method: "POST",
       headers: buildNovaHeaders(cfg, true),
       body: formData.toString(),
       signal: AbortSignal.timeout(15000),
     })
+    if (response.status === 429) {
+      markNovaRateLimited()
+      return {
+        success: false,
+        error: "Nova Kargo hız limiti (HTTP 429) aşıldı. 15 dakika sonra tekrar deneyin.",
+      }
+    }
     const rawText = await response.text()
     let result: Record<string, unknown> | null = null
     try {
@@ -232,29 +297,56 @@ export async function trackNovaBulk(barcodes: string[], db: ModaskopDbState) {
   }
   const clean = barcodes.map((b) => b.trim()).filter(Boolean)
   if (!clean.length) return { success: true, data: [] }
-  try {
-    const fd = new URLSearchParams()
-    fd.append("gonderino", clean.join(","))
-    fd.append("durums", "-1")
-    const response = await fetch(`${NOVA_BASE_URL}/tracking`, {
-      method: "POST",
-      headers: buildNovaHeaders(cfg, true),
-      body: fd.toString(),
-      signal: AbortSignal.timeout(20000),
-    })
-    const result = (await response.json().catch(() => null)) as {
-      error?: boolean
-      data?: Array<Record<string, unknown>>
-    } | null
-    if (result && result.error === false && Array.isArray(result.data)) {
-      return { success: true, data: result.data }
+
+  const coolMin = getNovaCooldownRemainingMin()
+  if (coolMin > 0) {
+    return {
+      success: false,
+      error: `Nova Kargo hız limiti koruması aktif (${coolMin} dk sonra tekrar denenebilir).`,
+      data: [],
     }
-    return { success: false, error: extractNovaError(result, response.status), data: [] }
+  }
+
+  // Sequential chunked requests (max 25 barcodes/request, 850ms gap) to never trigger HTTP 429
+  const allRows: Array<Record<string, unknown>> = []
+  const chunkSize = 25
+  try {
+    for (let i = 0; i < clean.length; i += chunkSize) {
+      if (i > 0) await sleepMs(850)
+      const slice = clean.slice(i, i + chunkSize)
+      const fd = new URLSearchParams()
+      fd.append("gonderino", slice.join(","))
+      fd.append("durums", "-1")
+      const response = await fetch(`${NOVA_BASE_URL}/tracking`, {
+        method: "POST",
+        headers: buildNovaHeaders(cfg, true),
+        body: fd.toString(),
+        signal: AbortSignal.timeout(20000),
+      })
+      if (response.status === 429) {
+        markNovaRateLimited()
+        return {
+          success: false,
+          error: "Nova Kargo hız limiti (HTTP 429) algılandı. İstekler 15 dk duraklatıldı.",
+          data: allRows,
+        }
+      }
+      const result = (await response.json().catch(() => null)) as {
+        error?: boolean
+        data?: Array<Record<string, unknown>>
+      } | null
+      if (result && result.error === false && Array.isArray(result.data)) {
+        allRows.push(...result.data)
+      } else if (i === 0) {
+        return { success: false, error: extractNovaError(result, response.status), data: [] }
+      }
+    }
+    return { success: true, data: allRows }
   } catch (err) {
     return {
       success: false,
       error: err instanceof Error ? err.message : "Toplu takip hatası",
-      data: [],
+      data: allRows,
     }
   }
 }

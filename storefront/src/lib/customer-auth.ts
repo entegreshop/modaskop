@@ -370,6 +370,9 @@ export function getPublicOrdersForCustomer(phoneNormalized: string) {
         transparentPackage: o.shipping.transparentPackage,
         shippingFeeKurus: o.shipping.shippingFeeKurus,
         codFeeKurus: o.shipping.codFeeKurus,
+        novaStatusLabel: o.shipping.novaStatusLabel || "",
+        novaCategory: o.shipping.novaCategory || undefined,
+        novaCarrierBranch: o.shipping.novaCarrierBranch || "",
       },
       pricing: {
         campaignActive: o.pricing.campaignActive,

@@ -70,6 +70,9 @@ interface PublicOrder {
     transparentPackage: boolean;
     shippingFeeKurus: number;
     codFeeKurus: number;
+    novaStatusLabel?: string;
+    novaCategory?: "in_transit" | "problem" | "delivered" | "returned";
+    novaCarrierBranch?: string;
   };
   pricing: {
     campaignActive: boolean;
@@ -779,7 +782,7 @@ function CustomerAccountContent() {
                             <span
                               className={`px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold ${meta.badgeClass}`}
                             >
-                              {meta.label}
+                              {ord.shipping.novaStatusLabel || meta.label}
                             </span>
                             <span className="text-[11px] text-[#71717A]">{createdLabel}</span>
                           </div>
