@@ -338,3 +338,34 @@ export function trackModaskopEvent(params: TrackEventParams): string | null {
 
   return eventId
 }
+
+/**
+ * Lightweight internal presence ping so active browsing visitors stay visible
+ * in Admin Dashboard -> "Aktif Ziyaretçiler" without firing Meta Pixel or GA4.
+ */
+export function sendVisitorHeartbeat(): void {
+  if (typeof window === "undefined") return
+  try {
+    const bodyStr = JSON.stringify({
+      eventName: "Heartbeat",
+      sessionId: getVisitorSessionId(),
+      device: detectDeviceType(),
+      skipMetaForward: true,
+    })
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const blob = new Blob([bodyStr], { type: "application/json" })
+      navigator.sendBeacon("/api/analytics/capi", blob)
+    } else {
+      fetch("/api/analytics/capi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        keepalive: true,
+        body: bodyStr,
+      }).catch(() => {
+        // ignore
+      })
+    }
+  } catch {
+    // ignore
+  }
+}

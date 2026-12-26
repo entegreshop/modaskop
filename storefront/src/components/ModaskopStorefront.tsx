@@ -29,7 +29,7 @@ import {
   type CampaignConfig,
   type StoreProduct,
 } from "@/lib/campaign-engine";
-import { trackModaskopEvent } from "@/lib/analytics";
+import { sendVisitorHeartbeat, trackModaskopEvent } from "@/lib/analytics";
 import { getCategoryPath, resolveCategoryFromSlug } from "@/lib/category-urls";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
@@ -250,8 +250,24 @@ export function ModaskopStorefront({
       campaignStatus: "locked",
     });
 
+    // Keep active visitor presence alive every 60s while tab is visible (internal only)
+    sendVisitorHeartbeat();
+    const hbTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        sendVisitorHeartbeat();
+      }
+    }, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        sendVisitorHeartbeat();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     return () => {
       mounted = false;
+      window.clearInterval(hbTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

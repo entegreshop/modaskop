@@ -1,8 +1,17 @@
 "use client"
 
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import { Globe, HelpCircle, RefreshCw, Trash2 } from "lucide-react"
 import type { ModaskopDbState } from "@/lib/server-db"
+
+type DashboardState = ModaskopDbState & {
+  liveVisitors?: {
+    count: number
+    mobile: number
+    desktop: number
+    windowMinutes: number
+  }
+}
 
 type PeriodKey =
   | "today"
@@ -120,7 +129,7 @@ export function AdminDashboardTab({
   onGoOrders,
   onGoProducts,
 }: {
-  state: ModaskopDbState
+  state: DashboardState
   onRefresh: () => void
   onGoOrders: () => void
   onGoProducts?: () => void
@@ -130,14 +139,16 @@ export function AdminDashboardTab({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const onRefreshRef = useRef(onRefresh)
+  onRefreshRef.current = onRefresh
 
   // Silent live auto-refresh every 30s while on Dashboard
   useEffect(() => {
     const timer = setInterval(() => {
-      onRefresh()
+      onRefreshRef.current()
     }, 30_000)
     return () => clearInterval(timer)
-  }, [onRefresh])
+  }, [])
 
   const handleManualRefresh = () => {
     setRefreshing(true)
@@ -240,24 +251,33 @@ export function AdminDashboardTab({
       })
     }
 
-    // Active Visitors in last 10 minutes (unique sessionId) + real desktop/mobile split
-    const tenMinsAgo = now.getTime() - 10 * 60 * 1000
-    const recentEvents = state.events.filter(
-      (e) => new Date(e.createdAt).getTime() >= tenMinsAgo
-    )
-    const activeSessionDevice = new Map<string, "mobile" | "desktop">()
-    for (const ev of recentEvents) {
-      const sid = ev.sessionId || ev.eventId || ev.id
-      if (!activeSessionDevice.has(sid)) {
-        activeSessionDevice.set(sid, ev.device === "mobile" ? "mobile" : "desktop")
-      }
-    }
-    const activeVisitorsCount = activeSessionDevice.size
+    // Active Visitors in last 30 minutes (matches GA4 Realtime) — prefers live heartbeat summary
+    let activeVisitorsCount = 0
     let activeMobile = 0
     let activeDesktop = 0
-    for (const dev of activeSessionDevice.values()) {
-      if (dev === "mobile") activeMobile += 1
-      else activeDesktop += 1
+    const activeWindowMin = state.liveVisitors?.windowMinutes || 30
+
+    if (state.liveVisitors) {
+      activeVisitorsCount = state.liveVisitors.count
+      activeMobile = state.liveVisitors.mobile
+      activeDesktop = state.liveVisitors.desktop
+    } else {
+      const thirtyMinsAgo = now.getTime() - 30 * 60 * 1000
+      const recentEvents = state.events.filter(
+        (e) => new Date(e.createdAt).getTime() >= thirtyMinsAgo
+      )
+      const activeSessionDevice = new Map<string, "mobile" | "desktop">()
+      for (const ev of recentEvents) {
+        const sid = ev.sessionId || ev.eventId || ev.id
+        if (!activeSessionDevice.has(sid)) {
+          activeSessionDevice.set(sid, ev.device === "mobile" ? "mobile" : "desktop")
+        }
+      }
+      activeVisitorsCount = activeSessionDevice.size
+      for (const dev of activeSessionDevice.values()) {
+        if (dev === "mobile") activeMobile += 1
+        else activeDesktop += 1
+      }
     }
     const mobilePct =
       activeVisitorsCount > 0 ? Math.round((activeMobile / activeVisitorsCount) * 100) : 0
@@ -440,6 +460,7 @@ export function AdminDashboardTab({
       avgItems,
       days9,
       activeVisitorsCount,
+      activeWindowMin,
       activeMobile,
       activeDesktop,
       mobilePct,
@@ -747,14 +768,14 @@ export function AdminDashboardTab({
           </div>
         </div>
 
-        {/* Card 4: Aktif Ziyaretçiler (Son 10 Dakika - Canlı) */}
+        {/* Card 4: Aktif Ziyaretçiler (Son 30 Dakika - Canlı Heartbeat) */}
         <div className="admin-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <h2 className="text-[15px] font-bold text-slate-900">Aktif Ziyaretçiler</h2>
               <HelpCircle className="w-3.5 h-3.5 text-slate-300" />
             </div>
-            <span className="admin-period-badge">Son 10 Dakika</span>
+            <span className="admin-period-badge">Son {stats.activeWindowMin} Dakika</span>
           </div>
           <div className="my-4 flex items-center justify-center">
             <SvgDonut

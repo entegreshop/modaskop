@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { readDb, writeDb } from "@/lib/server-db"
 import { sendModaskopMetaCapi, type MetaCapiContentItem } from "@/lib/meta-capi"
+import { recordLiveVisitor } from "@/lib/live-visitors"
 
 export const dynamic = "force-dynamic"
 
@@ -37,7 +38,24 @@ export async function POST(req: NextRequest) {
       skipMetaForward?: boolean
     }
 
-    if (!body?.eventName || !body?.eventId) {
+    if (!body?.eventName) {
+      return NextResponse.json({ ok: false }, { status: 400 })
+    }
+
+    // Track active visitor presence on every storefront event & heartbeat
+    if (body.sessionId) {
+      recordLiveVisitor(body.sessionId, body.device === "mobile" ? "mobile" : "desktop")
+    }
+
+    // Lightweight keep-alive ping: never bloat db.events, never forward to Meta CAPI
+    if (body.eventName === "Heartbeat") {
+      return NextResponse.json(
+        { ok: true, heartbeat: true },
+        { headers: { "Cache-Control": "no-store" } }
+      )
+    }
+
+    if (!body.eventId) {
       return NextResponse.json({ ok: false }, { status: 400 })
     }
 

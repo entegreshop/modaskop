@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminSessionFromRequest } from "@/lib/admin-auth"
 import { clearCustomerAccountsAndSessions } from "@/lib/customer-auth"
+import { clearLiveVisitors, getLiveVisitorSummary } from "@/lib/live-visitors"
 import {
   readDb,
   writeDb,
@@ -19,12 +20,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Yetkisiz erişim." }, { status: 401 })
   }
   const db = readDb()
-  return NextResponse.json(db, {
-    headers: {
-      "Cache-Control": "no-store",
-      "X-Robots-Tag": "noindex, nofollow",
-    },
-  })
+  const liveVisitors = getLiveVisitorSummary(db.events, 30 * 60 * 1000)
+  return NextResponse.json(
+    { ...db, liveVisitors },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+      },
+    }
+  )
 }
 
 export async function POST(req: NextRequest) {
@@ -425,6 +430,7 @@ export async function POST(req: NextRequest) {
       ]
       writeDb(db)
       clearCustomerAccountsAndSessions()
+      clearLiveVisitors()
       return NextResponse.json({
         ok: true,
         removedOrders,
