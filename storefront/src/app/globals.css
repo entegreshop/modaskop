@@ -92,3 +92,36 @@ h1, h2, h3, h4, .font-heading {
   color: transparent;
   animation: heroTextShimmer 3.2s ease-in-out infinite;
 }
+
+/* Giyim Fırsatları 1:1 Admin Siparişler & Aktif Ziyaretçiler Canlı Radar Aksiyonu */
+@keyframes circlePingSlow {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.85;
+  }
+  75%,
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+@keyframes circlePulseBreath {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.85;
+  }
+}
+
+.circle-action-ping {
+  animation: circlePingSlow 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.circle-action-breath {
+  animation: circlePulseBreath 2.4s ease-in-out infinite;
+}

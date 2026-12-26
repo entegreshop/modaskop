@@ -535,11 +535,6 @@ export function AdminDashboardTab({
     },
   ]
 
-  const visitorSlices: DonutSlice[] = [
-    { label: "Masaüstü", count: stats.activeDesktop, pct: stats.desktopPct, color: "#6366f1" },
-    { label: "Mobil", count: stats.activeMobile, pct: stats.mobilePct, color: "#ec4899" },
-  ]
-
   return (
     <div className="space-y-4">
       {/* Top Filter Row (giyimfirsatlari.com/admin 1:1) */}
@@ -602,22 +597,31 @@ export function AdminDashboardTab({
               <h2 className="text-[15px] font-bold text-slate-900">Siparişler</h2>
               <p className="text-[11px] text-slate-400 mt-0.5">Anlık Gerçek Sipariş Akışı</p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-4">
               <button
                 type="button"
                 onClick={onGoOrders}
-                className="w-12 h-12 rounded-full bg-emerald-50 border-2 border-emerald-200 flex flex-col items-center justify-center cursor-pointer hover:scale-105 transition"
+                title="Siparişlere Git"
+                className="relative flex items-center justify-center w-14 h-14 rounded-full bg-zinc-50 border border-zinc-200/90 shadow-inner cursor-pointer hover:scale-105 transition"
               >
-                <span className="text-sm font-black text-emerald-700 leading-none tabular-nums">
-                  {stats.newCount}
+                <span className="absolute w-12 h-12 rounded-full border-2 border-emerald-400/65 circle-action-ping pointer-events-none" />
+                <span className="absolute w-10 h-10 rounded-full border border-emerald-500/30 circle-action-breath pointer-events-none" />
+                <span className="relative z-10 flex flex-col items-center justify-center leading-none">
+                  <span className="text-[17px] font-black text-emerald-600 tabular-nums">
+                    {stats.newCount}
+                  </span>
+                  <span className="text-[8.5px] font-extrabold text-slate-400 uppercase mt-0.5">
+                    YENİ
+                  </span>
                 </span>
-                <span className="text-[8.5px] font-extrabold text-emerald-600 mt-0.5">YENİ</span>
               </button>
-              <div className="text-center">
-                <div className="text-base font-black text-slate-900 leading-none tabular-nums">
+              <div className="text-center pl-3 border-l border-slate-200">
+                <div className="text-lg font-extrabold text-slate-800 leading-tight tabular-nums">
                   {stats.prepCount}
                 </div>
-                <div className="text-[9px] font-bold text-slate-400 mt-1">HAZIRLANAN</div>
+                <div className="text-[10px] font-bold text-slate-400 tracking-wider uppercase mt-0.5">
+                  HAZIRLANAN
+                </div>
               </div>
             </div>
           </div>
@@ -778,22 +782,30 @@ export function AdminDashboardTab({
             <span className="admin-period-badge">Son {stats.activeWindowMin} Dakika</span>
           </div>
           <div className="my-4 flex items-center justify-center">
-            <SvgDonut
-              slices={visitorSlices}
-              centerValue={stats.activeVisitorsCount}
-              centerLabel="Kullanıcı"
-              size={116}
-              strokeWidth={10}
-            />
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              title="Gerçek ziyaretçi sayısını yenile"
+              className="relative flex items-center justify-center w-28 h-28 rounded-full bg-zinc-50 border border-zinc-200 shadow-inner cursor-pointer hover:scale-[1.03] transition"
+            >
+              <span className="absolute w-24 h-24 rounded-full border-2 border-indigo-400/60 circle-action-ping pointer-events-none" />
+              <span className="absolute w-20 h-20 rounded-full border border-indigo-500/35 circle-action-breath pointer-events-none" />
+              <span className="relative z-10 flex flex-col items-center justify-center leading-none">
+                <span className="text-3xl font-black text-zinc-900 tabular-nums">
+                  {stats.activeVisitorsCount}
+                </span>
+                <span className="text-[11px] font-bold text-zinc-400 mt-1">Kullanıcı</span>
+              </span>
+            </button>
           </div>
-          <div className="flex items-center justify-center gap-6 text-[11.5px] font-bold text-slate-700">
+          <div className="flex items-center justify-around border-t border-zinc-100 pt-3.5 text-xs font-bold text-zinc-600">
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
-              Masaüstü %{stats.desktopPct}
+              Masaüstü <strong className="text-zinc-800">%{stats.desktopPct}</strong>
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-pink-500" />
-              Mobil %{stats.mobilePct}
+              Mobil <strong className="text-zinc-800">%{stats.mobilePct}</strong>
             </span>
           </div>
         </div>
