@@ -30,14 +30,17 @@ import {
   type StoreProduct,
 } from "@/lib/campaign-engine";
 import { trackModaskopEvent } from "@/lib/analytics";
+import { getCategoryPath, resolveCategoryFromSlug } from "@/lib/category-urls";
 import { hydrateCartItems, useShopStore } from "@/store/useShopStore";
 
 export function ModaskopStorefront({
   initialView = "catalog",
   initialProductId,
+  initialCategory,
 }: {
   initialView?: "catalog" | "cart" | "checkout" | "thank-you";
   initialProductId?: string;
+  initialCategory?: string;
 } = {}) {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -61,14 +64,22 @@ export function ModaskopStorefront({
   const setCheckoutOpen = useShopStore((s) => s.setCheckoutOpen);
   const setQuickViewProductId = useShopStore((s) => s.setQuickViewProductId);
   const setLastOrderNumber = useShopStore((s) => s.setLastOrderNumber);
+  const setCategory = useShopStore((s) => s.setCategory);
   const cartDrawerOpen = useShopStore((s) => s.cartDrawerOpen);
   const checkoutOpen = useShopStore((s) => s.checkoutOpen);
   const quickViewProductId = useShopStore((s) => s.quickViewProductId);
   const lastOrderNumber = useShopStore((s) => s.lastOrderNumber);
+  const selectedCategory = useShopStore((s) => s.selectedCategory);
 
   useEffect(() => {
     if (initialProductId) {
       setQuickViewProductId(initialProductId);
+    } else if (initialCategory) {
+      setCategory(initialCategory);
+      const timer = setTimeout(() => {
+        document.getElementById("catalog-section")?.scrollIntoView({ behavior: "smooth" });
+      }, 120);
+      return () => clearTimeout(timer);
     } else if (initialView === "cart") {
       setCartDrawerOpen(true);
     } else if (initialView === "checkout") {
@@ -78,18 +89,48 @@ export function ModaskopStorefront({
       const ord = sp.get("order");
       if (ord) setLastOrderNumber(ord);
       setCheckoutOpen(true);
+    } else if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qCat = sp.get("kategori");
+      if (qCat) {
+        const resolved = resolveCategoryFromSlug(qCat);
+        if (resolved) {
+          setCategory(resolved.key);
+          const timer = setTimeout(() => {
+            document.getElementById("catalog-section")?.scrollIntoView({ behavior: "smooth" });
+          }, 120);
+          return () => clearTimeout(timer);
+        }
+      }
     }
-  }, [initialProductId, initialView, setQuickViewProductId, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
+  }, [
+    initialProductId,
+    initialCategory,
+    initialView,
+    setCategory,
+    setQuickViewProductId,
+    setCartDrawerOpen,
+    setCheckoutOpen,
+    setLastOrderNumber,
+  ]);
 
-  // Real URL synchronization (/urun/[slug], /sepet, /odeme, /tesekkurler, /)
+  // Real URL synchronization (/urun/[slug], /kategori/[slug], /sepet, /odeme, /tesekkurler, /)
   // Never strip ?fbclid / ?utm_* query parameters on landing page!
   const initialProductAppliedRef = React.useRef(!initialProductId);
+  const initialCategoryAppliedRef = React.useRef(!initialCategory);
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (window.location.pathname.startsWith("/hesabim")) return;
     if (initialProductId && !initialProductAppliedRef.current) {
       if (quickViewProductId === initialProductId) {
         initialProductAppliedRef.current = true;
+      } else {
+        return;
+      }
+    }
+    if (initialCategory && !initialCategoryAppliedRef.current) {
+      if (selectedCategory === initialCategory) {
+        initialCategoryAppliedRef.current = true;
       } else {
         return;
       }
@@ -104,12 +145,28 @@ export function ModaskopStorefront({
     } else if (quickViewProductId) {
       const prod = liveProducts.find((p) => p.id === quickViewProductId);
       if (prod?.slug) targetPath = `/urun/${prod.slug}`;
+    } else if (selectedCategory && selectedCategory !== "all") {
+      targetPath = getCategoryPath(selectedCategory);
     }
     const targetPathname = targetPath.split("?")[0];
     if (window.location.pathname !== targetPathname) {
-      window.history.pushState({ modaskopView: targetPath }, "", targetPath);
+      const nextUrl = targetPath.includes("?")
+        ? targetPath
+        : window.location.search
+          ? `${targetPathname}${window.location.search}`
+          : targetPathname;
+      window.history.pushState({ modaskopView: nextUrl }, "", nextUrl);
     }
-  }, [initialProductId, checkoutOpen, cartDrawerOpen, quickViewProductId, lastOrderNumber, liveProducts]);
+  }, [
+    initialProductId,
+    initialCategory,
+    checkoutOpen,
+    cartDrawerOpen,
+    quickViewProductId,
+    selectedCategory,
+    lastOrderNumber,
+    liveProducts,
+  ]);
 
   // Browser back button support
   useEffect(() => {
@@ -120,6 +177,15 @@ export function ModaskopStorefront({
         setCartDrawerOpen(false);
         setCheckoutOpen(false);
         setLastOrderNumber(null);
+        setCategory("all");
+      } else if (p.startsWith("/kategori/")) {
+        const slug = p.slice("/kategori/".length).split("/")[0];
+        const resolved = resolveCategoryFromSlug(slug);
+        setQuickViewProductId(null);
+        setCartDrawerOpen(false);
+        setCheckoutOpen(false);
+        setLastOrderNumber(null);
+        setCategory(resolved ? resolved.key : "all");
       } else if (p === "/sepet") {
         setQuickViewProductId(null);
         setCheckoutOpen(false);
@@ -136,7 +202,7 @@ export function ModaskopStorefront({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [setQuickViewProductId, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
+  }, [setCategory, setQuickViewProductId, setCartDrawerOpen, setCheckoutOpen, setLastOrderNumber]);
 
   useEffect(() => {
     let mounted = true;
@@ -191,7 +257,6 @@ export function ModaskopStorefront({
 
   const cart = useShopStore((s) => s.cart);
   const selectedSizes = useShopStore((s) => s.selectedSizes);
-  const selectedCategory = useShopStore((s) => s.selectedCategory);
   const sortBy = useShopStore((s) => s.sortBy);
   const searchQuery = useShopStore((s) => s.searchQuery);
 
